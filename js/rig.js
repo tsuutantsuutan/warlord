@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { HORSE_JOINTS } from './models.js';
 
-export const HIP_Y = 1.03;
+export const HIP_Y = 1.03, HEAD_SC = 0.87, TOR_SC = 0.95; // 頭と胴を少し詰めて、すらっとした等身に
 const TAU = Math.PI * 2;
 const L = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -252,8 +252,8 @@ export function computePose(e, P, O, horse, t = 0) {
   const H = p.skirtB[0]; // 作業用に借りる（あとで上書き）
   H.copy(O.root); T(H, P.sway, HIP_Y + P.drop, P.lunge); RY(H, P.twist * 0.25);
   const tor = p.torso[0]; tor.copy(O.root); T(tor, P.sway, HIP_Y + P.drop, P.lunge); RY(tor, P.twist * 0.65); RZ(tor, P.side); RX(tor, P.lean);
-  p.head[0].copy(tor); T(p.head[0], 0, 0.58, 0); RY(p.head[0], -P.twist * 0.35 + P.headY); RX(p.head[0], P.head);
-  p.cape[0].copy(tor); T(p.cape[0], 0, 0.53, -0.12); RX(p.cape[0], -clamp(P.cape, 0, 1.1));
+  p.head[0].copy(tor); T(p.head[0], 0, 0.565 * TOR_SC, 0); RY(p.head[0], -P.twist * 0.35 + P.headY); RX(p.head[0], P.head); p.head[0].scale(_s.set(HEAD_SC, HEAD_SC, HEAD_SC)); // 頭（兜）は身長の約1/7.5に
+  p.cape[0].copy(tor); T(p.cape[0], 0, 0.53 * TOR_SC, -0.12); RX(p.cape[0], -clamp(P.cape, 0, 1.1));
   // 脚
   const hip = [P.hipR, P.hipL], kn = [P.kneeR, P.kneeL], ab = [P.abdR, P.abdL];
   const legs = [];
@@ -274,7 +274,7 @@ export function computePose(e, P, O, horse, t = 0) {
   const shoulderW = O._sw || (O._sw = [new THREE.Vector3(), new THREE.Vector3()]);
   for (let i = 0; i < 2; i++) {
     const sx = i ? 0.215 : -0.215, a = dead ? -0.3 : sh[i], b = dead ? -0.2 : el[i];
-    const ua = p.uarm[i]; ua.copy(tor); T(ua, sx, 0.5, 0); ptOf(ua, 0, 0, 0, shoulderW[i]);
+    const ua = p.uarm[i]; ua.copy(tor); T(ua, sx, 0.5 * TOR_SC, 0); ptOf(ua, 0, 0, 0, shoulderW[i]);
     p.pauldron[i].copy(ua); RZ(p.pauldron[i], roll[i] * 0.45); RX(p.pauldron[i], clamp(a, -1.6, 0.6) * 0.3);
     RZ(ua, roll[i]); RX(ua, a); RY(ua, tw[i]);
     p.farm[i].copy(ua); T(p.farm[i], 0, -0.3, 0); RX(p.farm[i], b);
@@ -306,7 +306,7 @@ export function computePose(e, P, O, horse, t = 0) {
     const refF = axisOf(tor, 2, new THREE.Vector3());
     boneTo(p.uarm[1], S0, elbow.clone().sub(S0), refF); if (sc !== 1) p.uarm[1].scale(_s.set(sc, sc, sc));
     const wt = wristT.clone(); boneTo(p.farm[1], elbow, wt.clone().sub(elbow), refF); if (sc !== 1) p.farm[1].scale(_s.set(sc, sc, sc));
-    p.couter[1].copy(p.farm[1]); p.pauldron[1].copy(tor); T(p.pauldron[1], 0.215, 0.5, 0); RX(p.pauldron[1], -0.25);
+    p.couter[1].copy(p.farm[1]); p.pauldron[1].copy(tor); T(p.pauldron[1], 0.215, 0.5 * TOR_SC, 0); RX(p.pauldron[1], -0.25);
     const zz = new THREE.Vector3(0, 0, 1).applyQuaternion(_q), yF = wt.clone().sub(elbow).normalize(); yF.addScaledVector(zz, -yF.dot(zz)).normalize(); // 前腕の向きに合わせる
     const xx = new THREE.Vector3().crossVectors(yF, zz).normalize();
     p.hand[1].makeBasis(xx, yF, zz); p.hand[1].setPosition(target); if (sc !== 1) p.hand[1].scale(_s.set(sc, sc, sc));
@@ -322,6 +322,7 @@ export function computePose(e, P, O, horse, t = 0) {
   else { O.shd.copy(p.farm[1]); T(O.shd, 0.07, -0.15, -0.08); O.shd.multiply(SHIELD_BASIS); }
   // 右側のパーツは左用の形を鏡に映す
   for (const k of SIDED) p[k][0].multiply(MIRROR);
+  p.torso[0].scale(_s.set(1, TOR_SC, 1));
   return O;
 }
 

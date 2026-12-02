@@ -63,6 +63,12 @@ if (view === 'armor') {
   } });
   camera.position.set(0, (R.length - 1) * 1.15 + 1, 18 + R.length * 1.2); camera.lookAt(0, (R.length - 1) * 1.15 + 0.9, 0); camera.fov = 30; camera.updateProjectionMatrix();
   ground.visible = false; scene.background = new THREE.Color(0x6f7f8f); lab.textContent = R.map(r => r[0]).join(' / ');
+} else if (view === 'prop') { // 等身の確認：正面・横・兵士（軽装）を並べ、頭の高さごとに線を引く
+  const id = q.get('a') || 'gothic';
+  hero(id, 'longsword', -1.1, 0, 0); hero(id, 'longsword', 0, 0, Math.PI / 2);
+  hero(q.get('b') || 'brigandine', 'spear', 1.1, 0, 0.35, 1);
+  const Hh2 = +(q.get('ht') || 1.86), hd = Hh2 / 8; for (let k = 0; k <= 8; k++) { const l = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.006, 0.006), new THREE.MeshBasicMaterial({ color: k % 2 ? 0xffffff : 0xffd060 })); l.position.set(0, k * hd, -0.6); scene.add(l); }
+  camera.position.set(0, 0.95, 7.2); camera.lookAt(0, 0.93, 0); camera.fov = 22; camera.updateProjectionMatrix(); lab.textContent = '等身（線は身長/8）';
 } else if (view === 'helms') {
   ARMOR_IDS.forEach((id, i) => { const p = buildBody(i % 2, id, true); const m = new THREE.Mesh(p.head, mat); m.position.set((i % 4 - 1.5) * 0.42, i < 4 ? 0.42 : 0, 0); m.rotation.y = 0.6; scene.add(m); m.castShadow = true; });
   camera.position.set(0, 0.35, 2.4); camera.lookAt(0, 0.33, 0); ground.position.y = -0.3;
