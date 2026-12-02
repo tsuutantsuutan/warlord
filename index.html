@@ -95,6 +95,10 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
 #psSide{font-size:12px;color:#cdb98f;line-height:1.7;max-height:500px;overflow:auto}#psSide div{padding:1px 6px;border-radius:3px;cursor:pointer}#psSide div.on{background:#5e4318;color:#fff}
 #psHelp{font-size:12px;color:#a8977a;margin-top:6px;line-height:1.6}
 @media (max-width:760px){#psWrap{grid-template-columns:1fr}#pcv{height:380px}}
+#compSaves .cs{display:flex;align-items:center;gap:8px;margin:4px 0;padding:6px 8px;background:#1c160e;border:1px solid #4a3a22;border-radius:4px;flex-wrap:wrap}
+#compSaves input{width:100px;font-family:inherit;font-size:13px;background:#0f0c08;color:#fff;border:1px solid #6d5634;border-radius:3px;padding:3px 6px}
+#compSaves .csl{flex:1;min-width:180px;font-size:13px;color:#d8c8a0}#compSaves .csl i{font-style:normal;color:#8a7a5a;font-size:11px;margin-right:1px}#compSaves sup{color:#e9c77a;font-size:9px}#compSaves em{color:#776}
+#compSaves button[disabled]{opacity:.4;cursor:not-allowed}
 #compList{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;margin:6px 0}
 #compInfo{color:#e9c77a;font-size:13px;margin:6px 0}
 #typeHelp{font-size:12px;color:#a8977a;line-height:1.7}
@@ -146,6 +150,16 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
       <div class="opt" data-nt="4">4軍</div>
       <div class="opt" data-nt="5">5軍（大乱戦）</div>
     </div>
+    <div class="lbl">勝敗</div>
+    <div class="row" id="rules">
+      <div class="opt on" data-r="gen">将が討たれたら負け（首の取り合い）</div>
+      <div class="opt" data-r="loss">兵の6割を失っても負け（兵の削り合い・援軍なし）</div>
+    </div>
+    <div class="lbl">将の役目</div>
+    <div class="row" id="roles">
+      <div class="opt on" data-c="0">将も戦う</div>
+      <div class="opt" data-c="1">指揮に専念（全軍の将が武器なし・打たれ弱い・足が遅い・馬なし）</div>
+    </div>
     <div class="lbl">軍の規模</div>
     <div class="row" id="sizes">
       <div class="opt" data-size="1">標準</div>
@@ -184,6 +198,9 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
     <div class="lbl">部隊の編成 ― 1〜0番の部隊に好きな兵種を入れる（数字キーでその部隊を選ぶ）。「護衛」にした部隊は将のそばについてくる</div>
     <div id="compList"></div>
     <div id="compInfo"></div>
+    <div class="lbl">自分の編成プリセット ― 今の編成を3つまで保存して、いつでも呼び出せる（名前も変えられる）</div>
+    <div id="compSaves"></div>
+    <div class="lbl">ひな形</div>
     <div class="row"><div class="opt" id="compReset">標準に戻す</div><div class="opt" data-preset="1">騎兵多め</div><div class="opt" data-preset="2">盾と弓で守る</div><div class="opt" data-preset="3">歩兵の大軍</div></div>
     <div id="typeHelp"></div>
   </div>
@@ -224,7 +241,7 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
 <div id="mapwrap"><div id="formBar"></div><canvas id="map"></canvas><div id="maphelp">左クリック:選択（Shiftで追加） ／ 右クリック:移動 ／ Shift+右クリック:突撃 ／ 上のボタン:陣形 ／ H:待機 R:集結 ／ Tab:閉じる</div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/main.js":"./js/main.js?v=20261202110935","./js/models.js":"./js/models.js?v=20261202110935","./js/rig.js":"./js/rig.js?v=20261202110935","./js/armor.js":"./js/armor.js?v=20261202110935","./js/sfx.js":"./js/sfx.js?v=20261202110935"}}</script>
-<script type="module" src="js/main.js?v=20261202110935"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/main.js":"./js/main.js?v=20261202151451","./js/models.js":"./js/models.js?v=20261202151451","./js/rig.js":"./js/rig.js?v=20261202151451","./js/armor.js":"./js/armor.js?v=20261202151451","./js/sfx.js":"./js/sfx.js?v=20261202151451"}}</script>
+<script type="module" src="js/main.js?v=20261202151451"></script>
 </body>
 </html>
