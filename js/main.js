@@ -72,7 +72,7 @@ let MAP = 'hill', SIZE = 2, NT = 2, TEAM_A = [0, Math.PI];
 // 陣営：SIDE[t] が同じ軍どうしは味方（乱戦では全部ちがう）。協力戦では人間側と敵側の2陣営
 // 勝敗ルール RULE：'gen'=将が討たれるまで戦う／'loss'=兵の損害でも敗退。CMDGEN=将は指揮に専念（戦えない・足が遅い。馬には乗れる）
 let RULE = 'gen', CMDGEN = false, startN = [];
-const LOSS_K = 0.4; // 兵の残りが4割を切ったら敗退（6割の損害）
+const LOSS_K = 0.2; // 兵の残りが2割を切ったら敗退（8割の損害）
 let SIDE = [0, 1, 2, 3, 4], COOP = false, ODDS = 1, TEAM_OFF = [], ZW = [];
 const ally = (a, b) => SIDE[a] === SIDE[b];
 // 総大将（協力戦）：陣営ごとに1人。総大将が討たれた陣営は全軍が総崩れ。GEN[陣営]=総大将の軍、STANCE[陣営]=全軍方針
@@ -547,14 +547,14 @@ function eliminate(t, why) {
   const by = heroes[t].killer, who = by >= 0 && !ally(by, t) ? `${TEAM_NAME[by]}軍が` : '';
   if (NET.mode === 'host') pushEv(['elim', t, place[t], by ?? -1, why === 'loss' ? 1 : 0]);
   onEliminated(t, place[t], by, why);
-  if (why === 'loss') log(`${TEAM_NAME[t]}軍は兵の6割以上を失い、総崩れ`, TEAM_CSS[t]); else if (heroes[t].alive) log(`総大将を失い、${TEAM_NAME[t]}軍も総崩れ`, TEAM_CSS[t]); else log(`${who}${TEAM_NAME[t]}軍の将を討ち取った！ ${TEAM_NAME[t]}軍は総崩れ`, TEAM_CSS[t]);
+  if (why === 'loss') log(`${TEAM_NAME[t]}軍は兵の8割以上を失い、総崩れ`, TEAM_CSS[t]); else if (heroes[t].alive) log(`総大将を失い、${TEAM_NAME[t]}軍も総崩れ`, TEAM_CSS[t]); else log(`${who}${TEAM_NAME[t]}軍の将を討ち取った！ ${TEAM_NAME[t]}軍は総崩れ`, TEAM_CSS[t]);
 }
 // 自分の軍が負けたときの画面（観戦を続けられる）
 function onEliminated(t, pl, by, why) {
   elim[t] = true; place[t] = pl;
   if (t === ME && !ended) { document.exitPointerLock?.();
     const fell = !player.alive && why !== 'loss'; $('endt').textContent = fell ? '討ち死に' : '総崩れ'; $('endt').style.color = '#e55';
-    $('ends').innerHTML = `${why === 'loss' ? '兵の6割以上を失い、軍が崩れた…' : !fell ? '総大将が討たれ、軍が崩れた…' : (by >= 0 && !ally(by, t) ? TEAM_NAME[by] + '軍に' : '') + '討たれた…'} ${COOP && fell ? (SIDE.slice(0, NT).filter((x, u) => x === SIDE[ME] && !elim[u]).length ? '味方の将はまだ戦っている' : '') : NT > 2 ? `${NT}軍中 ${pl}位` : ''}<br>戦闘時間 ${fmtT(gameT)} ／ あなたの撃破数 ${player.kills}`;
+    $('ends').innerHTML = `${why === 'loss' ? '兵の8割以上を失い、軍が崩れた…' : !fell ? '総大将が討たれ、軍が崩れた…' : (by >= 0 && !ally(by, t) ? TEAM_NAME[by] + '軍に' : '') + '討たれた…'} ${COOP && fell ? (SIDE.slice(0, NT).filter((x, u) => x === SIDE[ME] && !elim[u]).length ? '味方の将はまだ戦っている' : '') : NT > 2 ? `${NT}軍中 ${pl}位` : ''}<br>戦闘時間 ${fmtT(gameT)} ／ あなたの撃破数 ${player.kills}`;
     $('spec').style.display = 'inline-block'; $('end').style.display = 'flex'; }
 }
 const fmtT = t => `${Math.floor(t / 60)}分${Math.floor(t % 60)}秒`;
@@ -755,8 +755,8 @@ function updateHUD(dt) {
   const armies = [...Array(NT).keys()].map(t => `<span style="color:${TEAM_CSS[t]};${elim[t] ? 'opacity:.4;text-decoration:line-through' : ''}">${isGen(t) ? '★' : ''}${TEAM_NAME[t]}${t === ME ? '(あなた)' : COOP && ally(t, ME) ? '(味方)' : ''}${lf ? ` ${Math.round(lf[t] * 100)}%` : ''}</span>`).join(' ');
   let o;
   if (phase === 'deploy') o = `<b style="color:#e8c77a">布陣</b>　開戦まで ${Math.ceil(deployT)}秒　<span style="font-size:12px">Tab の地図で部隊をドラッグして配置 ／ ${NET.mode === 'solo' ? 'Enter で開戦' : 'Enter で準備完了'}</span>`;
-  else if (zone) { const hd = zone.holder ?? -1; o = `${RULE === 'loss' ? '敵兵を削れ（残り4割で総崩れ）' : '敵将を討て'} ／ ${MAPS[MAP].zone ? (MAP === 'mesa' ? '中央台地' : '丘') : ''}：${hd >= 0 ? `<span style="color:${TEAM_CSS[hd]}">${COOP ? (ally(hd, ME) ? '味方' : '敵') : TEAM_NAME[hd] + '軍'}が確保</span>` : '争奪中'}`; }
-  else o = COOP ? `協力戦　敵の総大将<span style="color:#ffd040">★</span>を討てば敵全軍が崩れる（味方の★が討たれたら負け）${ODDS > 1 ? `　敵は${ODDS}倍` : ''}${NET.mode !== 'guest' ? `　全軍方針：${STANCE_JP[STANCE[SIDE[ME]]] || '攻めよ'}` : ''}` : RULE === 'loss' ? `${NT > 2 ? '乱戦　' : ''}敵の兵を6割削るか敵将を討てば勝ち（軍名の横の％が兵の残り）` : NT > 2 ? '乱戦　最後まで将が生き残った軍の勝ち' : '敵将を討ち取れ（敵軍の後方にいる）';
+  else if (zone) { const hd = zone.holder ?? -1; o = `${RULE === 'loss' ? '敵兵を削れ（残り2割で総崩れ）' : '敵将を討て'} ／ ${MAPS[MAP].zone ? (MAP === 'mesa' ? '中央台地' : '丘') : ''}：${hd >= 0 ? `<span style="color:${TEAM_CSS[hd]}">${COOP ? (ally(hd, ME) ? '味方' : '敵') : TEAM_NAME[hd] + '軍'}が確保</span>` : '争奪中'}`; }
+  else o = COOP ? `協力戦　敵の総大将<span style="color:#ffd040">★</span>を討てば敵全軍が崩れる（味方の★が討たれたら負け）${ODDS > 1 ? `　敵は${ODDS}倍` : ''}${NET.mode !== 'guest' ? `　全軍方針：${STANCE_JP[STANCE[SIDE[ME]]] || '攻めよ'}` : ''}` : RULE === 'loss' ? `${NT > 2 ? '乱戦　' : ''}敵の兵を8割削るか敵将を討てば勝ち（軍名の横の％が兵の残り）` : NT > 2 ? '乱戦　最後まで将が生き残った軍の勝ち' : '敵将を討ち取れ（敵軍の後方にいる）';
   const al = ents.filter(e => ally(e.team, ME) && e.alive).length, seen = ents.filter(e => !ally(e.team, ME) && e.alive && e.seen).length;
   $('obj').innerHTML = `${o}<br>${armies}　｜　味方 ${al}　見えている敵 ${seen}${spectate ? '　<span style="color:#9cf">観戦中（WASD・Space/C で移動）</span>' : ''}`;
   const h = horses[ME], near = h && !player.mounted && Math.hypot(player.x - h.x, player.z - h.z) < 3.5;
@@ -1606,7 +1606,7 @@ function recvSnap(p) {
   const evLen = u16(); let evs = []; try { evs = JSON.parse(new TextDecoder().decode(new Uint8Array(p.buffer, p.byteOffset + o, evLen))); } catch (e) {}
   for (const ev of evs) { if (ev[0] <= NET.ackIn) continue; NET.ackIn = ev[0];
     if (ev[1] === 'log') { if (ev[4] === -1 || ev[4] === ME) log(ev[2], ev[3]); }
-    else if (ev[1] === 'elim') { if (!elim[ev[2]]) { onEliminated(ev[2], ev[3], ev[4], ev[5] ? 'loss' : ''); if (ev[5]) log(`${TEAM_NAME[ev[2]]}軍は兵の6割以上を失い、総崩れ`, TEAM_CSS[ev[2]]); else log(`${ev[4] >= 0 && ev[4] !== ev[2] ? TEAM_NAME[ev[4]] + '軍が' : ''}${TEAM_NAME[ev[2]]}軍の将を討ち取った！ ${TEAM_NAME[ev[2]]}軍は総崩れ`, TEAM_CSS[ev[2]]); } }
+    else if (ev[1] === 'elim') { if (!elim[ev[2]]) { onEliminated(ev[2], ev[3], ev[4], ev[5] ? 'loss' : ''); if (ev[5]) log(`${TEAM_NAME[ev[2]]}軍は兵の8割以上を失い、総崩れ`, TEAM_CSS[ev[2]]); else log(`${ev[4] >= 0 && ev[4] !== ev[2] ? TEAM_NAME[ev[4]] + '軍が' : ''}${TEAM_NAME[ev[2]]}軍の将を討ち取った！ ${TEAM_NAME[ev[2]]}軍は総崩れ`, TEAM_CSS[ev[2]]); } }
     else if (ev[1] === 'end') end(ev[2], ev[3]); }
   NET.lastIn = Date.now();
 }
@@ -1750,7 +1750,7 @@ function startGame(cfg) {
   }
   log(`あなたは${TEAM_NAME[ME]}軍の将。いまは布陣の時間：Tab の地図で部隊をドラッグして配置、陣形と護衛を決めて ${cfg.mode === 'solo' ? 'Enter で開戦' : 'Enter で準備完了'}`, '#e8c77a');
   if (COOP) log(`総大将：味方は${TEAM_NAME[GEN[0]]}軍の将${GEN[0] === ME ? '（あなた）' : ''}、敵は${TEAM_NAME[GEN[SIDE[NT - 1]]]}軍の将（地図の★）。総大将が討たれた陣営は全軍が崩れる${GEN[0] === ME && NT > 2 ? '。B で味方CPUへの号令' : ''}`, '#ffd040');
-  if (RULE === 'loss') log('勝敗：兵の6割以上を失った軍は総崩れで敗退（将が討たれても敗退）。援軍は来ない。上の軍名の横の％が兵の残り', '#fd8');
+  if (RULE === 'loss') log('勝敗：兵の8割以上を失った軍は総崩れで敗退（将が討たれても敗退）。援軍は来ない。上の軍名の横の％が兵の残り', '#fd8');
   if (CMDGEN) log('将は指揮に専念：武器を持たず戦えない・打たれ弱い・歩くと足が遅い（馬には乗れる）。兵の動かし方で勝負', '#fd8');
   if (COOP) log(`協力戦：${SIDE.slice(0, NT).filter(x => x === 0).length}軍 対 ${SIDE.slice(0, NT).filter(x => x !== 0).length}軍${ODDS > 1 ? `　敵の兵力は${ODDS}倍。正面からでは勝てない。森の伏兵・側面や背後への突撃・敵将の首で崩せ` : ''}`, '#fd8');
   for (let t = 0; t < NT; t++) if (t !== ME) log(`${TEAM_NAME[t]}軍${COOP ? (ally(t, ME) ? '【味方】' : '【敵】') : ''}${aiTeams.has(t) ? '（CPU）' : ''}：${ARMORS[teamArmor[t]].name}　将：${ARMORS[heroArmor[t]].name}・${WEAPONS[heroWpn[t]].name}`, TEAM_CSS[t]);
