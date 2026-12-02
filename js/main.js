@@ -70,7 +70,7 @@ const MAPS = {
 };
 let MAP = 'hill', SIZE = 2, NT = 2, TEAM_A = [0, Math.PI];
 // 陣営：SIDE[t] が同じ軍どうしは味方（乱戦では全部ちがう）。協力戦では人間側と敵側の2陣営
-// 勝敗ルール RULE：'gen'=将が討たれるまで戦う／'loss'=兵の損害でも敗退。CMDGEN=将は指揮に専念（戦えない・足が遅い・馬なし）
+// 勝敗ルール RULE：'gen'=将が討たれるまで戦う／'loss'=兵の損害でも敗退。CMDGEN=将は指揮に専念（戦えない・足が遅い。馬には乗れる）
 let RULE = 'gen', CMDGEN = false, startN = [];
 const LOSS_K = 0.4; // 兵の残りが4割を切ったら敗退（6割の損害）
 let SIDE = [0, 1, 2, 3, 4], COOP = false, ODDS = 1, TEAM_OFF = [], ZW = [];
@@ -299,7 +299,7 @@ function spawnArmy(t, lo, ai) {
     let g = squads.find(s => s.team === t && s.escort);
     if (!g) { const [x, z] = fw(t, 0, Z.d1 - 14); g = new Squad(t, 'guard', x, z, F.face, '衛', Math.round(12 * Math.max(1, mul * 0.75))); }
     hero.squad = g; g.members.unshift(hero); g.mode = 'hold'; g.escort = true; guards[t] = g; g.snap();
-  } else if (!CMDGEN) horses[t] = { id: t, x: hx + 1.5, z: hz, y: H(hx + 1.5, hz), face: F.face, spd: 0, cyc: 0, alive: true, team: t };
+  } else horses[t] = { id: t, x: hx + 1.5, z: hz, y: H(hx + 1.5, hz), face: F.face, spd: 0, cyc: 0, alive: true, team: t };
 }
 // 1軍の人数の倍率。協力戦は陣営ごとに分け合い、敵側は「敵の兵力」倍
 function armyMul(t) {
@@ -624,7 +624,7 @@ function updatePlayer(dt) {
     if (Math.abs(sp) > 0.1) { const ah = H(h.x + fx * 2 * Math.sign(sp), h.z + fz * 2 * Math.sign(sp)); sp *= clamp(1 - (ah - h.y) / 2 * 0.7, 0.45, 1.15) * slowAt(h.x, h.z); }
     let vx = fx * sp, vz = fz * sp;
     forNear(h.x, h.z, 2, o => { if (o === p) return; const sx = h.x - o.x, sz = h.z - o.z, sd = sx * sx + sz * sz, R = 0.95 + radOf(o); if (sd < R * R && sd > 1e-6) { const s = Math.sqrt(sd), k = (R - s) / R * (ally(o.team, p.team) ? 1 : 2.5); vx += sx / s * k; vz += sz / s * k;
-      if (!ally(o.team, p.team) && Math.abs(h.spd) > 7 && (o.trampleT || 0) < gameT && o.type !== 'hero') { o.trampleT = gameT + 0.8; dealDamage(p, o, 8 + Math.abs(h.spd) * 1.2, false); o.x -= sx / s * 1.4; o.z -= sz / s * 1.4; SFX.thud(o.x, o.z); } } });
+      if (!p.W.cmd && !ally(o.team, p.team) && Math.abs(h.spd) > 7 && (o.trampleT || 0) < gameT && o.type !== 'hero') { o.trampleT = gameT + 0.8; dealDamage(p, o, 8 + Math.abs(h.spd) * 1.2, false); o.x -= sx / s * 1.4; o.z -= sz / s * 1.4; SFX.thud(o.x, o.z); } } });
     h.x = clamp(h.x + vx * dt, -WALL, WALL); h.z = clamp(h.z + vz * dt, -WALL, WALL); if (phase === 'deploy') [h.x, h.z] = clampDeploy(ME, h.x, h.z); h.y = H(h.x, h.z);
     advanceHorse(h, dt);
     if (Math.abs(h.spd) > 8 && frameNo % 3 === 0) FX.dust(h.x - fx * 0.8, h.y + 0.2, h.z - fz * 0.8);
@@ -1751,7 +1751,7 @@ function startGame(cfg) {
   log(`あなたは${TEAM_NAME[ME]}軍の将。いまは布陣の時間：Tab の地図で部隊をドラッグして配置、陣形と護衛を決めて ${cfg.mode === 'solo' ? 'Enter で開戦' : 'Enter で準備完了'}`, '#e8c77a');
   if (COOP) log(`総大将：味方は${TEAM_NAME[GEN[0]]}軍の将${GEN[0] === ME ? '（あなた）' : ''}、敵は${TEAM_NAME[GEN[SIDE[NT - 1]]]}軍の将（地図の★）。総大将が討たれた陣営は全軍が崩れる${GEN[0] === ME && NT > 2 ? '。B で味方CPUへの号令' : ''}`, '#ffd040');
   if (RULE === 'loss') log('勝敗：兵の6割以上を失った軍は総崩れで敗退（将が討たれても敗退）。援軍は来ない。上の軍名の横の％が兵の残り', '#fd8');
-  if (CMDGEN) log('将は指揮に専念：武器を持たず戦えない・打たれ弱い・足が遅い・馬もない。兵の動かし方で勝負', '#fd8');
+  if (CMDGEN) log('将は指揮に専念：武器を持たず戦えない・打たれ弱い・歩くと足が遅い（馬には乗れる）。兵の動かし方で勝負', '#fd8');
   if (COOP) log(`協力戦：${SIDE.slice(0, NT).filter(x => x === 0).length}軍 対 ${SIDE.slice(0, NT).filter(x => x !== 0).length}軍${ODDS > 1 ? `　敵の兵力は${ODDS}倍。正面からでは勝てない。森の伏兵・側面や背後への突撃・敵将の首で崩せ` : ''}`, '#fd8');
   for (let t = 0; t < NT; t++) if (t !== ME) log(`${TEAM_NAME[t]}軍${COOP ? (ally(t, ME) ? '【味方】' : '【敵】') : ''}${aiTeams.has(t) ? '（CPU）' : ''}：${ARMORS[teamArmor[t]].name}　将：${ARMORS[heroArmor[t]].name}・${WEAPONS[heroWpn[t]].name}`, TEAM_CSS[t]);
   if (TEST && params.has('fight')) startBattle(); else openMap(true);
