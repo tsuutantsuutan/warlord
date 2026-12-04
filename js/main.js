@@ -26,7 +26,7 @@ const TYPES = {
   pavise: { name: '大楯兵', label: '楯', hp: 62, dmg: 4, range: 1.8, cd: 1.25, speed: 3.0, n: 20, sp: 1.3, rad: 0.44, armor: true, big: true, wpn: 'arming', shield: 'pavise', d: '身の丈の大楯。正面の矢をほぼ通さず、突撃も受け止める。遅い' },
   spear: { name: '槍兵', label: '槍', hp: 40, dmg: 7, range: 2.9, cd: 1.1, speed: 3.9, n: 24, sp: 1.3, vsCav: 2.6, rad: 0.38, wpn: 'spear', d: '長槍。騎兵にとても強い' },
   archer: { name: '弓兵', label: '弓', hp: 28, dmg: 3, range: 1.7, cd: 1.0, speed: 4.3, n: 20, sp: 1.7, shoot: 70, shootCd: 2.8, arrowDmg: 8, rad: 0.38, wpn: 'bow', light: true, d: '遠くから矢を射る。近づかれると弱い' },
-  cav: { name: '騎兵', label: '騎', hp: 70, dmg: 9, range: 2.6, cd: 1.0, speed: 14, n: 12, sp: 2.8, mounted: true, charge: 2.6, rad: 0.85, wpn: 'lance', shield: 'set', d: 'ランスで突撃。速くて強いが数が少ない' },
+  cav: { name: '騎兵', label: '騎', hp: 70, dmg: 12, range: 2.6, cd: 1.0, speed: 14, n: 12, sp: 2.8, mounted: true, charge: 2.6, rad: 0.85, wpn: 'lance', shield: 'set', d: 'ランスで突撃。速くて強いが数が少ない' },
   guard: { name: '親衛隊', label: '衛', hp: 70, dmg: 11, range: 2.2, cd: 0.9, speed: 5.2, n: 12, sp: 1.5, rad: 0.4, wpn: 'poleaxe', d: 'ポールアックスの精鋭。少数だが強い' },
   hero: { name: '将', label: '将', hp: 500, dmg: 30, range: 3.0, cd: 0.55, speed: 5.5, n: 0, rad: 0.45 },
 };
@@ -648,7 +648,7 @@ function heroTargets(h) {
 function heroAttack(h, given) {
   const W = h.W, hs = h.mounted && horses[h.team] ? Math.abs(horses[h.team].spd) : 0;
   const hits = given || heroTargets(h);
-  let mul = (1 + hs / 14); if (W.lance) mul = h.mounted ? 1 + hs / 3.2 : 0.8;
+  let mul = (1 + hs / 14); if (W.lance) mul = h.mounted ? 1.2 + hs / 3.2 : 1.0;
   for (const [d, o] of hits) { dealDamage(h, o, W.dmg * mul * (0.85 + Math.random() * 0.3), false, W.pierce);
     if (o.type !== 'hero') { const k = (1.3 + hs * 0.08) / (d || 1); o.x += (o.x - h.x) * k * 0.6; o.z += (o.z - h.z) * k * 0.6; } }
   if (h === player && hits.length) { const el = $('hitm'); el.style.opacity = 1; setTimeout(() => el.style.opacity = 0, 120); }
