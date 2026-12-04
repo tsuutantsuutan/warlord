@@ -734,3 +734,57 @@ export function buildHorse(team, style, detail, steelSet) {
   legL.add(X(cyl(0.056, 0.074, 0.08, S(8)), [0, -0.58, 0.04]), 'hoof');
   return { body: body.build(), neck: neck.build(), leg: leg.build(), legL: legL.build() };
 }
+
+// ============================================================
+// 遠くの兵の代わりに描く軽い人形（約200〜450三角形、立ち姿。脚は描画中に振る）
+// 前が +z、+x が左。腰の高さ 0.92（ここより下で |x|>0.02 の頂点を脚として振る）
+// kind: { wpn, shield: 'pavise'|その他の盾|null, mounted, light }
+// ============================================================
+// 本物の兵の胴・腿から「布の色」と「金属の色」を拾う（人形の色をその鎧に合わせる。テンプル騎士の白い外衣など）
+const PROXY_COL = new Map();
+function proxyColors(team, armorId) {
+  const k = team + '|' + armorId; if (PROXY_COL.has(k)) return PROXY_COL.get(k);
+  const b = buildBody(team, armorId, false), acc = { c: [0, 0, 0, 0], m: [0, 0, 0, 0] };
+  for (const part of ['torso', 'thigh', 'skirtF']) { const g = b[part]; if (!g) continue; const col = g.attributes.color, mr = g.attributes.aMR; if (!col || !mr) continue;
+    for (let i = 0; i < col.count; i++) { const A = mr.getX(i) > 0.5 ? acc.m : acc.c; A[0] += col.getX(i); A[1] += col.getY(i); A[2] += col.getZ(i); A[3]++; } }
+  const avg = A => A[3] ? new THREE.Color(A[0] / A[3], A[1] / A[3], A[2] / A[3]).getHex() : null, r = { cloth: avg(acc.c), metal: avg(acc.m) };
+  PROXY_COL.set(k, r); return r;
+}
+export function buildProxy(team, armorId, kind) {
+  const set = ARMORS[armorId] || {}, ctx = makeCtx(team, set, false), PC = proxyColors(team, armorId), pal0 = ctx.pal;
+  ctx.pal = n => n === 'teamC' ? pal0('cloth') : n === 'cloth' && PC.cloth !== null ? [PC.cloth, 0, 0.85, 5] : n === 'metal' && PC.metal !== null ? [PC.metal, 1, 0.35, 1] : pal0(n);
+  const gb = new GB(ctx);
+  const rideY = kind.mounted ? 0.95 : 0, lo = !!kind.lo, C = n => lo ? 4 : n; // lo：もっと遠く用（さらに軽く） // 騎乗：人は馬の背の高さへ
+  const P = (g, p, r, s) => X(g, [p[0], p[1] + rideY, p[2]], r, s);
+  // 脚（騎乗中は前へ開く）
+  for (const sx of [1, -1]) {
+    if (kind.mounted) { gb.add(P(cyl(0.065, 0.055, 0.55, C(5)), [sx * 0.24, 0.78, 0.12], [1.2, 0, sx * 0.35]), 'metal'); gb.add(P(cyl(0.055, 0.05, 0.5, C(5)), [sx * 0.33, 0.45, 0.25], [0.15, 0, 0]), 'metal'); }
+    else { gb.add(X(cyl(0.07, 0.055, 0.88, C(5)), [sx * 0.1, 0.48, 0]), 'metal'); if (!lo) gb.add(X(box(0.1, 0.07, 0.22), [sx * 0.1, 0.04, 0.04]), 'metalD'); }
+  }
+  gb.add(P(cyl(0.2, 0.25, 0.4, C(7)), [0, 1.13, 0], [0, 0, 0], [1, 1, 0.8]), 'cloth'); // 腰の垂れ（陣羽織）
+  gb.add(P(cyl(0.21, 0.19, 0.46, C(7)), [0, 1.38, 0], [0, 0, 0], [1, 1, 0.72]), kind.light ? 'cloth' : 'metal'); // 胴
+  if (!lo) gb.add(P(box(0.3, 0.36, 0.02), [0, 1.33, 0.145]), 'cloth'); // 胸の陣羽織
+  if (!lo) for (const sx of [1, -1]) gb.add(P(sph(0.1, 5, 4), [sx * 0.23, 1.58, 0], [0, 0, 0], [1, 0.8, 1]), 'metal'); // 肩
+  if (!lo) gb.add(P(cyl(0.05, 0.05, 0.08, 5), [0, 1.66, 0]), 'metalD'); // 首
+  gb.add(P((lo ? sph(0.125, 4, 3) : sph(0.125, 7, 5)), [0, 1.78, 0.01], [0, 0, 0], [0.9, 1.05, 1]), kind.light ? 'felt' : 'metal'); // 兜
+  if (!kind.light && !lo) gb.add(P(box(0.16, 0.02, 0.03), [0, 1.78, 0.115]), 'slit');
+  // 腕：右(-x)は武器を前へ、左(+x)は盾か添え手
+  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [-0.27, 1.32, 0.12], [-0.55, 0, 0]), 'metal');
+  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [0.27, 1.32, 0.1], [-0.45, 0, 0]), 'metal');
+  const hand = [-0.27, 1.1, 0.27];
+  const w = kind.wpn;
+  if (w === 'spear' || w === 'lance') { gb.add(P(cyl(0.022, 0.022, w === 'lance' ? 3.4 : 3.0, 4), [hand[0], hand[1] + 0.6, hand[2] + 0.4], [0.32, 0, 0]), 'wood'); gb.add(P(cone(0.04, 0.24, 4), [hand[0], hand[1] + 2.04, hand[2] + 0.88], [0.32, 0, 0]), 'steel'); }
+  else if (w === 'poleaxe') { gb.add(P(cyl(0.022, 0.022, 1.9, 4), [hand[0], hand[1] + 0.45, hand[2] + 0.12], [0.12, 0, 0]), 'wood'); gb.add(P(box(0.02, 0.22, 0.26), [hand[0], hand[1] + 1.3, hand[2] + 0.18]), 'steel'); }
+  else if (w === 'bow') { gb.add(P(box(0.025, 1.5, 0.03), [0.36, 1.2, 0.3], [0.15, 0, -0.12]), 'wood'); gb.add(P(box(0.18, 0.4, 0.14), [-0.16, 1.32, -0.2], [0.2, 0, 0]), 'leather'); }
+  else { gb.add(P(box(0.035, 0.8, 0.02), [hand[0], hand[1] + 0.4, hand[2] + 0.05], [0.25, 0, 0]), 'steelL'); if (!lo) gb.add(P(box(0.18, 0.03, 0.04), [hand[0], hand[1], hand[2]]), 'steel'); }
+  if (kind.shield === 'pavise') gb.add(P(box(0.62, 1.35, 0.06), [0.12, 0.85, 0.42]), 'teamC');
+  else if (kind.shield) { gb.add(P(box(0.5, 0.62, 0.05), [0.33, 1.2, 0.26], [0, 0.35, 0]), 'teamC'); if (!lo) gb.add(P(box(0.08, 0.5, 0.055), [0.33, 1.2, 0.262], [0, 0.35, 0]), 'cloth2'); }
+  if (kind.mounted) { // 馬：胴・首・頭・脚4本・鞍覆い（脚は描画中に前後で振る。腰の高さは 1.0 より下）
+    gb.add(X(cyl(0.34, 0.32, 1.6, C(7)), [0, 1.3, -0.05], [Math.PI / 2, 0, 0], [0.85, 1, 1]), 'horse');
+    gb.add(X(cyl(0.4, 0.46, 1.5, C(7), true), [0, 1.25, -0.05], [Math.PI / 2, 0, 0], [0.92, 1, 1.2]), 'teamC');
+    gb.add(X(cyl(0.16, 0.22, 0.8, C(6)), [0, 1.75, 0.8], [0.75, 0, 0]), 'horse');
+    gb.add(X(box(0.18, 0.22, 0.55), [0, 2.0, 1.15], [0.5, 0, 0]), 'horse');
+    for (const [lx, lz] of [[0.2, 0.62], [-0.2, 0.62], [0.2, -0.62], [-0.2, -0.62]]) { gb.add(X(cyl(0.07, 0.05, 1.0, C(5)), [lx, 0.52, lz]), 'horse'); if (!lo) gb.add(X(box(0.1, 0.07, 0.12), [lx, 0.04, lz]), 'hoof'); }
+  }
+  const g = gb.build(); g.userData.horse = !!kind.mounted; return g;
+}

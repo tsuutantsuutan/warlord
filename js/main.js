@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ARMORS, ARMOR_IDS, WEAPONS, WEAPON_IDS, buildBody, buildLightHelm, buildWeapon, buildShield, buildHorse, buildArrow, armorMaterial, TEAM_CLOTH, TEAM_CLOTH2, CLOTH_TIME, envDressing } from './models.js';
+import { ARMORS, ARMOR_IDS, WEAPONS, WEAPON_IDS, buildBody, buildProxy, buildLightHelm, buildWeapon, buildShield, buildHorse, buildArrow, armorMaterial, TEAM_CLOTH, TEAM_CLOTH2, CLOTH_TIME, envDressing } from './models.js';
 import { SFX } from './sfx.js';
 import { Rig, computePose, poseHorse, newOut, newPose, WEAPON_SWING, SWINGS, advanceWalk, advanceHorse, SIDED, SINGLE } from './rig.js';
 
@@ -110,6 +110,11 @@ function H(x, z) {
   const e = Math.max(Math.abs(x), Math.abs(z)); if (e > WALL) h += (e - WALL) * 1.2;
   return h;
 }
+// 高さの表（1m おき）。兵の移動はこちらを使う（H を毎回計算すると1万人では重い）
+let HQ = null;
+function buildHQ() { const n = GW * 2 + 1; HQ = new Float32Array(n * n); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) HQ[i * n + j] = H(i - GW, j - GW); }
+function Hq(x, z) { if (!HQ) return H(x, z); const n = GW * 2 + 1, fx = clamp(x + GW, 0, n - 1.001), fz = clamp(z + GW, 0, n - 1.001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, o = i * n + j;
+  return (HQ[o] * (1 - v) + HQ[o + 1] * v) * (1 - u) + (HQ[o + n] * (1 - v) + HQ[o + n + 1] * v) * u; }
 // 水の深さで足が鈍る（渡河）
 const slowAt = (x, z) => { if (MAP !== 'river') return 1; const dep = WATER_Y - H(x, z); return dep > 0.9 ? 0.38 : dep > 0.1 ? 0.7 : 1; };
 // 森の中か（森林マップ）。開戦地点の周りは切り開いてある
@@ -123,7 +128,7 @@ function forestAt(x, z) {
 // ===== 陣地（軍ごとの開始位置。b=後ろ向き, l=横向き） =====
 function teamFrame(t) {
   if (MAP === 'mountain') { const sgn = t === 0 ? 1 : -1, z = sgn * 160; return { bx: valleyX(z), bz: z, b: [0, sgn], l: [sgn, 0], face: t === 0 ? Math.PI : 0, a: t === 0 ? 0 : Math.PI }; }
-  const a = TEAM_A[t], R = NT <= 2 || COOP ? 185 : 172, off = TEAM_OFF[t] || 0;
+  const a = TEAM_A[t], R = (NT <= 2 || COOP ? 185 : 172) - (BIG ? 40 : 0), off = TEAM_OFF[t] || 0; // 大軍は後ろの列が壁の外へ出ないよう本陣を内側へ
   return { bx: Math.sin(a) * R + Math.cos(a) * off, bz: Math.cos(a) * R - Math.sin(a) * off, b: [Math.sin(a), Math.cos(a)], l: [Math.cos(a), -Math.sin(a)], face: a + Math.PI, a };
 }
 function fw(t, lx, d) { const F = teamFrame(t); let x = F.bx + F.l[0] * lx + F.b[0] * d; const z = F.bz + F.l[1] * lx + F.b[1] * d; if (MAP === 'mountain') x += valleyX(z) - valleyX(F.bz); return [clamp(x, -WALL + 6, WALL - 6), clamp(z, -WALL + 6, WALL - 6)]; }
@@ -135,6 +140,8 @@ function clampDeploy(t, x, z) { const Z = zoneDims(t), [lx, d] = toFrame(t, x, z
 const LO_KEY = 'warlord-lo';
 const LO_DEF = { self: 'gothic', wpn: 'glaive', army: 'milanese', foe: 'auto', comp: DEFAULT_COMP, q: 'auto' };
 // 画質：pr=描画解像度の倍率, post=光のにじみ等, sh=影の細かさ, grass=草の本数。自動は重いと解像度→にじみの順に下げる
+// 細かい形で描く兵の上限（1軍あたり）と、遠くの兵を軽い人形にする距離（近くの兵の数に合わせて毎フレーム調整）
+const FULL_CAP = 1400; let LODR = 60, PMAT = null, LOD_HIST = new Int32Array(256), BIG = false, stepNo = 0; // BIG：兵が4000人を超える戦い（処理を間引く）
 const QUAL = { high: { pr: 2, post: true, sh: 4096, soft: true, grass: 9000 }, mid: { pr: 1.25, post: true, sh: 2048, soft: true, grass: 6000 },
   low: { pr: 1, post: false, sh: 2048, soft: false, grass: 3500 }, auto: { pr: 1.5, post: true, sh: 2048, soft: true, grass: 6000 } };
 let QS = QUAL.auto, usePost = true, curPR = 1, GRASS_N = 6000;
@@ -160,15 +167,27 @@ const aiTeams = new Set(), human = new Set(), elim = [], place = [], ready = new
 const selected = new Set();
 let yaw = 0, pitch = -0.08, thirdPerson = false; const keys = {};
 
-// ===== 空間グリッド =====
-const CS = 6, grid = new Map();
-const gk = (i, j) => i * 4096 + j;
-function buildGrid() { grid.clear(); for (const e of ents) { if (!e.alive) continue; const k = gk(Math.floor(e.x / CS) + 100, Math.floor(e.z / CS) + 100); let a = grid.get(k); if (!a) { a = []; grid.set(k, a); } a.push(e); } }
-function forNear(x, z, r, fn) {
-  const i0 = Math.floor((x - r) / CS) + 100, i1 = Math.floor((x + r) / CS) + 100, j0 = Math.floor((z - r) / CS) + 100, j1 = Math.floor((z + r) / CS) + 100;
-  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = grid.get(gk(i, j)); if (a) for (let n = 0; n < a.length; n++) fn(a[n]); }
+// ===== 空間グリッド（1万人でも速いよう、配列に並べ替えて持つ。粗い6m格子＝索敵、細かい2m格子＝押し合い・矢） =====
+const GW = 300; // 盤の半分の広さ（壁の外 +15m まで入る）
+class Grid {
+  constructor(cs) { this.cs = cs; this.n = Math.ceil(GW * 2 / cs) + 1; this.cnt = new Int32Array(this.n * this.n + 1); this.start = new Int32Array(this.n * this.n + 1); this.items = []; this.cell = new Int32Array(0); }
+  ci(x) { return clamp(Math.floor((x + GW) / this.cs), 0, this.n - 1); }
+  build(list) {
+    const N = list.length, n = this.n, cnt = this.cnt; cnt.fill(0); if (this.cell.length < N) this.cell = new Int32Array(N * 1.5 | 0);
+    let m = 0; for (let k = 0; k < N; k++) { const e = list[k]; if (!e.alive) { this.cell[k] = -1; continue; } const c = this.ci(e.x) * n + this.ci(e.z); this.cell[k] = c; cnt[c]++; m++; }
+    const st = this.start; let acc = 0; for (let c = 0; c < n * n; c++) { st[c] = acc; acc += cnt[c]; } st[n * n] = acc;
+    const it = this.items; it.length = m; const fill = cnt; fill.fill(0); for (let k = 0; k < N; k++) { const c = this.cell[k]; if (c < 0) continue; it[st[c] + fill[c]++] = list[k]; }
+  }
+  each(x, z, r, fn) { const n = this.n, i0 = this.ci(x - r), i1 = this.ci(x + r), j0 = this.ci(z - r), j1 = this.ci(z + r), st = this.start, it = this.items;
+    for (let i = i0; i <= i1; i++) { const b = i * n; for (let c = b + j0; c <= b + j1; c++) for (let k = st[c], e = st[c + 1]; k < e; k++) fn(it[k]); } }
 }
-function nearestEnemy(e, r) { let best = null, bd = r * r; forNear(e.x, e.z, r, o => { if (ally(o.team, e.team) || o.rout) return; const dx = o.x - e.x, dz = o.z - e.z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = o; } }); return best; }
+const gridC = new Grid(6), gridF = new Grid(2);
+function buildGrid() { gridC.build(ents); gridF.build(ents); }
+function forNear(x, z, r, fn) { (r <= 2.6 ? gridF : gridC).each(x, z, r, fn); }
+// 一番近い敵（押し合いと同じく配列を直接たどる）
+function nearestEnemy(e, r) { let best = null, bd = r * r; const G = gridC, n = G.n, i0 = G.ci(e.x - r), i1 = G.ci(e.x + r), j0 = G.ci(e.z - r), j1 = G.ci(e.z + r), st = G.start, it = G.items, ex = e.x, ez = e.z, tm = e.team;
+  for (let i = i0; i <= i1; i++) { const b = i * n; for (let c = b + j0; c <= b + j1; c++) for (let k = st[c], end = st[c + 1]; k < end; k++) { const o = it[k]; if (o.rout || ally(o.team, tm)) continue; const dx = o.x - ex, dz = o.z - ez, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = o; } } }
+  return best; }
 const radOf = e => e.mounted ? 0.9 : e.T.rad;
 
 // ===== 兵士 =====
@@ -302,10 +321,12 @@ function spawnArmy(t, lo, ai) {
   } else horses[t] = { id: t, x: hx + 1.5, z: hz, y: H(hx + 1.5, hz), face: F.face, spd: 0, cyc: 0, alive: true, team: t };
 }
 // 1軍の人数の倍率。協力戦は陣営ごとに分け合い、敵側は「敵の兵力」倍
+// 全軍の合計が約1.1万人を超えないように縮める（万軍で協力戦×3倍などのとき）。倍率1 ≒ 1軍 約194人
+const MUL_MAX = 57, capMul = sum => Math.min(1, MUL_MAX / sum);
 function armyMul(t) {
-  if (!COOP) return SIZE * (NT <= 2 ? 1 : 2.3 / NT);
-  const A = SIDE.slice(0, NT).filter(x => x === SIDE[0]).length, mine = SIZE * (A <= 1 ? 1 : 1.3); // 味方陣営の合計
-  return ally(t, 0) ? mine / A : mine * ODDS / (NT - A); // 敵陣営の合計＝味方の合計×倍率
+  if (!COOP) { const m = SIZE * (NT <= 2 ? 1 : 2.3 / NT); return m * capMul(m * NT); }
+  const A = SIDE.slice(0, NT).filter(x => x === SIDE[0]).length, mine = SIZE * (A <= 1 ? 1 : 1.3), k = capMul(mine * (1 + ODDS)); // 味方陣営の合計
+  return (ally(t, 0) ? mine / A : mine * ODDS / (NT - A)) * k; // 敵陣営の合計＝味方の合計×倍率
 }
 // 人が操作していた軍をCPUに任せる（回線が切れたとき）
 function cpuTakeover(t) {
@@ -399,13 +420,17 @@ function updateArrows(dt, visualOnly) {
 }
 function moveEnt(e, gx, gz, maxS, dt, faceMove) {
   let dx = gx - e.x, dz = gz - e.z; const d = Math.hypot(dx, dz); let desired = 0;
-  if (d > 0.25) { dx /= d; dz /= d; desired = Math.min(maxS, d * 2.5); const ah = H(e.x + dx * 1.5, e.z + dz * 1.5); desired *= clamp(1 - (ah - e.y) / 1.5 * 1.1, 0.35, 1.25) * slowAt(e.x, e.z); } else { dx = 0; dz = 0; }
+  if (d > 0.25) { dx /= d; dz /= d; desired = Math.min(maxS, d * 2.5); const ah = Hq(e.x + dx * 1.5, e.z + dz * 1.5); desired *= clamp(1 - (ah - e.y) / 1.5 * 1.1, 0.35, 1.25) * (MAP === 'river' ? slowAt(e.x, e.z) : 1); } else { dx = 0; dz = 0; }
   const acc = e.mounted ? 6 : 12;
   e.spd = Math.max(0, e.spd + clamp(desired - e.spd, -acc * 1.5 * dt, acc * dt));
   let vx = dx * e.spd, vz = dz * e.spd; const r0 = radOf(e);
-  forNear(e.x, e.z, 1.9, o => { if (o === e) return; const sx = e.x - o.x, sz = e.z - o.z, sd = sx * sx + sz * sz, R = r0 + radOf(o);
-    if (sd < R * R && sd > 1e-6) { const s = Math.sqrt(sd), p = (R - s) / R * 5; vx += sx / s * p; vz += sz / s * p; } });
-  e.x = clamp(e.x + vx * dt, -WALL - 15, WALL + 15); e.z = clamp(e.z + vz * dt, -WALL - 15, WALL + 15); e.y = H(e.x, e.z);
+  if (BIG && (stepNo + e.id) & 1 && e.pvx !== undefined) { vx += e.pvx; vz += e.pvz; } // 大軍：押し合いは1フレームおきに計算し、間は前の値を使う
+  else { const vx0 = vx, vz0 = vz; const G = gridF, n = G.n, i0 = G.ci(e.x - 1.9), i1 = G.ci(e.x + 1.9), j0 = G.ci(e.z - 1.9), j1 = G.ci(e.z + 1.9), st = G.start, it = G.items, ex = e.x, ez = e.z;
+    for (let i = i0; i <= i1; i++) { const b = i * n; for (let c = b + j0; c <= b + j1; c++) for (let k = st[c], end = st[c + 1]; k < end; k++) { const o = it[k]; if (o === e) continue;
+      const sx = ex - o.x, sz = ez - o.z, sd = sx * sx + sz * sz; if (sd > 3.4) continue; const R = r0 + (o.mounted ? 0.9 : o.T.rad);
+      if (sd < R * R && sd > 1e-6) { const s = Math.sqrt(sd), p = (R - s) / R * 5; vx += sx / s * p; vz += sz / s * p; } } }
+    e.pvx = vx - vx0; e.pvz = vz - vz0; }
+  e.x = clamp(e.x + vx * dt, -WALL - 15, WALL + 15); e.z = clamp(e.z + vz * dt, -WALL - 15, WALL + 15); e.y = Hq(e.x, e.z);
   advanceWalk(e, dt);
   if (faceMove) { if (desired > 0.5) e.face = lerpAngle(e.face, Math.atan2(dx, dz), dt * 6); else if (e.squad) e.face = lerpAngle(e.face, e.squad.face, dt * 3); }
   if (e.h) { const h = e.h; h.x = e.x; h.z = e.z; h.y = e.y; h.face = e.face; h.spd = e.spd; advanceHorse(h, dt); }
@@ -423,7 +448,7 @@ function soldierAI(e, dt) {
     e.think = 0.25 + Math.random() * 0.2;
     let r = S.mode === 'charge' ? 30 : S.mode === 'move' ? 3.5 : 12;
     if (T.shoot && !S.moving) r = T.shoot;
-    e.target = e.type === 'hero' && e.W && e.W.cmd ? null : nearestEnemy(e, r); // 指揮に専念する将は斬り合わない
+    e.target = (e.type === 'hero' && e.W && e.W.cmd) || (S.foeGap ?? 0) > r + 2 ? null : nearestEnemy(e, r); // 指揮に専念する将は斬り合わない
   }
   let gx = e.sx, gz = e.sz, faceMove = true; const t = e.target;
   e.blocking = (S.form === 'shieldwall' || T.big) && !!e.shieldKind && !(e.anim > 0);
@@ -537,6 +562,14 @@ function armyLeft() {
   const n = new Array(NT).fill(0); for (const e of ents) if (e.alive && !e.rout && e.type !== 'hero') n[e.team]++;
   for (let t = 0; t < NT; t++) if (!startN[t]) startN[t] = n[t] || 1;
   return n.map((x, t) => x / startN[t]);
+}
+// 部隊ごとに「一番近い敵までのすき間」を出す。遠ければ兵ひとりずつの索敵を省く（1万人で効く）
+function foeGaps() {
+  const L = squads.filter(s => s.alive.length && s.mode !== 'rout');
+  for (const s of L) { let r = 0; for (const m of s.alive) { const d = (m.x - s.cx) ** 2 + (m.z - s.cz) ** 2; if (d > r) r = d; } s.rad = Math.sqrt(r); s.foeGap = 1e9; }
+  for (let a = 0; a < L.length; a++) { const A = L[a];
+    for (let b = a + 1; b < L.length; b++) { const B = L[b]; if (ally(A.team, B.team)) continue; const g = Math.hypot(A.cx - B.cx, A.cz - B.cz) - A.rad - B.rad; if (g < A.foeGap) A.foeGap = g; if (g < B.foeGap) B.foeGap = g; }
+    for (let t = 0; t < NT; t++) { const h = heroes[t]; if (!h || !h.alive || ally(t, A.team)) continue; const g = Math.hypot(A.cx - h.x, A.cz - h.z) - A.rad; if (g < A.foeGap) A.foeGap = g; } }
 }
 function eliminate(t, why) {
   if (elim[t]) return; elim[t] = true; const left = elim.filter(x => !x).length; place[t] = left + 1;
@@ -784,7 +817,8 @@ const SMALL = new Set(['couter', 'hand', 'poleyn', 'tasset']); // 遠くの兵�
 class Crowd {
   constructor(team, armorId, cap, kinds) {
     const b = buildBody(team, armorId, false), mk = (geo, n) => { const im = new THREE.InstancedMesh(geo, MAT, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; im.count = 0; scene.add(im); this.all.push(im); return im; };
-    this.all = []; this.cap = cap; this.parts = {};
+    this.all = []; this.cap = cap; this.parts = {}; this.team = team; this.armorId = armorId; this.pcap = cap; this.prox = new Map(); this.mk = mk;
+    cap = Math.min(cap, FULL_CAP); // 細かい形で描くのは近くの兵だけ（遠くは軽い人形）
     for (const k of SIDED) if (b[k]) this.parts[k] = mk(b[k], cap * 2);
     for (const k of SINGLE) if (b[k]) this.parts[k] = mk(b[k], cap);
     this.lhead = kinds.light ? mk(buildLightHelm(team, false), cap) : null;
@@ -793,6 +827,19 @@ class Crowd {
     if (kinds.horse) { const hp = buildHorse(team, kinds.horse, false, armorId); this.hb = mk(hp.body, cap); this.hn = mk(hp.neck, cap); this.hl = mk(hp.leg, cap * 4); this.hd = mk(hp.legL, cap * 4); }
   }
   begin() { for (const im of this.all) im.count = 0; }
+  // 遠くの兵：軽い人形を1つ置く（脚の振りは aAnim = [歩きの位相, 振れ幅(騎乗はマイナス)]）
+  proxy(e, dead, mounted, lo) {
+    const key = `${e.wpn}|${e.shieldKind || ''}|${mounted ? 1 : 0}|${e.light ? 1 : 0}|${lo ? 1 : 0}`; let im = this.prox.get(key);
+    if (!im) { const geo = buildProxy(this.team, this.armorId, { wpn: e.wpn, shield: e.shieldKind, mounted, light: e.light, lo });
+      geo.setAttribute('aAnim', new THREE.InstancedBufferAttribute(new Float32Array(this.pcap * 2), 2).setUsage(THREE.DynamicDrawUsage));
+      im = new THREE.InstancedMesh(geo, PMAT, this.pcap); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = !lo; im.receiveShadow = true; im.count = 0; scene.add(im); this.all.push(im); this.prox.set(key, im); } // とても遠い人形は影を落とさない（足もとの丸影だけ）
+    const i = im.count; if (i >= this.pcap) return; im.count++;
+    const m = im.instanceMatrix.array, o = i * 16, sc = e.scale || 1, y = e.y ?? H(e.x, e.z);
+    if (!dead) { const c = Math.cos(e.face) * sc, sn = Math.sin(e.face) * sc;
+      m[o] = c; m[o + 1] = 0; m[o + 2] = -sn; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = sc; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = sn; m[o + 9] = 0; m[o + 10] = c; m[o + 11] = 0; m[o + 12] = e.x; m[o + 13] = y; m[o + 14] = e.z; m[o + 15] = 1; }
+    else { MW.makeRotationZ(e.id & 1 ? 1.5 : -1.5).premultiply(_rotY.makeRotationY(e.face)); MW.elements[12] = e.x; MW.elements[13] = y + (mounted ? 0.4 : 0.2); MW.elements[14] = e.z; MW.toArray(m, o); }
+    const a = im.geometry.attributes.aAnim.array; a[i * 2] = e.phase || 0; a[i * 2 + 1] = dead ? 0 : mounted ? -clamp((e.spd || 0) / 9, 0, 1) * 0.5 : clamp((e.spd || 0) / 3.5, 0, 1) * 0.5;
+  }
   // 姿勢を書き、兵ごとに控え（e._mc）を残す。間引いたフレームは put(e) で控えをそのまま書く
   write(e, O, horse, far) {
     const P = this.parts, L = e._ml || (e._ml = []), c = e._mc || (e._mc = new Float32Array(40 * 16)); let j = 0; L.length = 0;
@@ -805,7 +852,8 @@ class Crowd {
     this.put(e);
   }
   put(e) { const c = e._mc, L = e._ml; if (!L) return; for (let n = 0; n < L.length; n++) { const im = L[n], a = im.instanceMatrix; if (im.count >= a.count) continue; a.array.set(c.subarray(n * 16, n * 16 + 16), im.count * 16); im.count++; } }
-  flush() { for (const im of this.all) { if (!im.count && im._was === 0) continue; im._was = im.count; const a = im.instanceMatrix; if (a.clearUpdateRanges) { a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(16, im.count * 16)); } a.needsUpdate = true; } }
+  flush() { for (const im of this.all) { if (!im.count && im._was === 0) continue; im._was = im.count; const a = im.instanceMatrix; if (a.clearUpdateRanges) { a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(16, im.count * 16)); } a.needsUpdate = true;
+    const an = im.geometry.attributes.aAnim; if (an) { if (an.clearUpdateRanges) { an.clearUpdateRanges(); an.addUpdateRange(0, Math.max(2, im.count * 2)); } an.needsUpdate = true; } } }
 }
 
 // 粒子（土煙・火花）
@@ -965,6 +1013,15 @@ function initRender() {
     window._grain = composer.passes[2];
   }
   MAT = armorMaterial();
+  PMAT = armorMaterial(); { const ob = PMAT.onBeforeCompile; PMAT.onBeforeCompile = sh => { ob(sh); // 遠くの人形：脚を位相に合わせて前後に振る（騎乗は馬の脚）
+      sh.vertexShader = sh.vertexShader.replace('attribute vec3 aMR;', 'attribute vec3 aMR;\nattribute vec2 aAnim;').replace('vMR = aMR; vObj = position;', `vMR = aMR; vObj = position;
+      { float amp = aAnim.y; vec3 p = position;
+        if (amp > 0.0 && p.y < 0.92 && abs(p.x) < 0.17 && abs(p.z) < 0.2) { float a = sin(aAnim.x) * amp * sign(p.x); float dy = p.y - 0.92;
+          transformed.y = 0.92 + dy * cos(a) - p.z * sin(a); transformed.z = dy * sin(a) + p.z * cos(a); }
+        else if (amp < 0.0 && p.y < 1.0 && abs(p.x) > 0.1 && abs(p.x) < 0.3 && abs(abs(p.z) - 0.62) < 0.15) { float a = sin(aAnim.x + (p.z > 0.0 ? 0.0 : 1.6)) * amp * sign(p.x); float dy = p.y - 1.0; float z0 = p.z > 0.0 ? 0.62 : -0.62;
+          transformed.y = 1.0 + dy * cos(a) - (p.z - z0) * sin(a); transformed.z = z0 + dy * sin(a) + (p.z - z0) * cos(a); }
+        transformed.y += abs(sin(aAnim.x)) * abs(amp) * 0.06; }`); };
+    PMAT.customProgramCacheKey = () => 'armorProxy1'; }
   // 空と太陽
   skyObj = new Sky(); skyObj.scale.setScalar(1500); const su = skyObj.material.uniforms;
   su.turbidity.value = MAP === 'mesa' ? 7 : MAP === 'snow' ? 9 : 3.5; su.rayleigh.value = MAP === 'snow' ? 1.2 : 2.2; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.85;
@@ -1296,7 +1353,12 @@ function render(dt) {
   const spMe = spotters(ME), cp = camera.position, cdir = new THREE.Vector3(); camera.getWorldDirection(cdir);
   const all = spectate || elim[ME]; for (const e of ents) if (e.team !== ME) e.seen = e.alive && (all || ally(e.team, ME) || canSee(spMe, e));
   // 兵士
-  for (let t = 0; t < NT; t++) crowds[t].begin();
+  for (let t = 0; t < NT; t++) crowds[t].begin(); let nFull = 0;
+  { // 細かく描く距離：近い順に数えて目安の人数に届く距離（毎フレーム、カメラが飛んでもすぐ合う）
+    const tgt = (QS === QUAL.high ? 700 : QS === QUAL.low ? 260 : 450) * (BIG ? 1 : 2), hist = LOD_HIST; hist.fill(0);
+    for (const e of ents) { if (e.type === 'hero' || e.gone) continue; const d = Math.hypot(e.x - cp.x, e.z - cp.z); hist[d < 255 ? d | 0 : 255]++; }
+    let acc = 0, r = 255; for (let b = 0; b < 256; b++) { acc += hist[b]; if (acc > tgt) { r = b; break; } } LODR = Math.max(12, r); }
+  const LOD2 = Math.max(95, LODR * 1.8);
   for (const e of ents) {
     if (e.type === 'hero') continue; const C = crowds[e.team], dead = !e.alive;
     if (dead) { if (e.deadT < 0.55 && e.deadT + dt >= 0.55 && e.shown !== false && Math.hypot(e.x - cp.x, e.z - cp.z) < 70) FX.dust(e.x, e.y, e.z, e.mounted || e.h ? 1.5 : 1.1); e.deadT += dt; }
@@ -1306,13 +1368,15 @@ function render(dt) {
     const dx = e.x - cp.x, dz = e.z - cp.z, d2 = dx * dx + dz * dz;
     if (!dead && (e.spd || 0) > 2.5 && d2 < 90 * 90 && MAP !== 'snow' && Math.random() < (e.spd - 2) * dt * (e.mounted ? 0.9 : 0.12)) FX.dust(e.x, e.y, e.z, e.mounted ? 1 : 0.45); // 走る兵の足もとから土煙（見えている兵だけ）
     if (d2 > 35 * 35 && (dx * cdir.x + dz * cdir.z) < -0.45 * Math.sqrt(d2)) { e.shown = false; continue; } // 背後の遠い兵は描かない
-    if (e.shown === true && ((dead && e.deadT > 1.2 && e.settled) || (d2 > 150 * 150 && (frameNo + e.id) % 4) || (d2 > 85 * 85 && (frameNo + e.id) % 3) || (d2 > 40 * 40 && !dead && (frameNo + e.id) % 2)
+    if (d2 > LODR * LODR || nFull >= FULL_CAP * 0.95) { if (e.h) { e.h.x = e.x; e.h.z = e.z; e.h.y = e.y; e.h.face = e.face; if (dead) e.h.alive = false; } C.proxy(e, dead, !!e.h && (e.mounted || dead), d2 > LOD2 * LOD2); e.shown = true; e.lodP = true; continue; } // 遠くは軽い人形
+    nFull++;
+    if (e.shown === true && !e.lodP && ((dead && e.deadT > 1.2 && e.settled) || (d2 > 150 * 150 && (frameNo + e.id) % 4) || (d2 > 85 * 85 && (frameNo + e.id) % 3) || (d2 > 40 * 40 && !dead && (frameNo + e.id) % 2)
       || (d2 > 30 * 30 && (dx * cdir.x + dz * cdir.z) < -0.3 * Math.sqrt(d2) && (frameNo + e.id) % 4))) { C.put(e); continue; }
     if (e.h) { e.h.x = e.x; e.h.z = e.z; e.h.y = e.y; e.h.face = e.face; if (dead) { e.h.alive = false; e.h.deadT = e.deadT; } }
     const riding = e.mounted && e.alive;
     computePose(e, P, O, e.h && riding ? e.h : null, windU.value);
     if (e.h && !riding) poseHorse(e.h, O);
-    C.write(e, O, e.h, d2 > 75 * 75); e.shown = true; if (dead && e.deadT > 1.2) e.settled = true;
+    C.write(e, O, e.h, d2 > 75 * 75); e.shown = true; e.lodP = false; if (dead && e.deadT > 1.2) e.settled = true;
   }
   for (let t = 0; t < NT; t++) crowds[t].flush(); const _t1 = performance.now();
   { let bi = 0; const m = MW.elements; for (const e of ents) { if (!e.shown || (!e.alive && e.deadT > 1)) continue; const dx = e.x - cp.x, dz = e.z - cp.z; if (dx * dx + dz * dz > 160 * 160) continue;
@@ -1554,15 +1618,23 @@ const Q = 50, PHASES = ['deploy', 'battle'];
 function packSnap() {
   const evB = new TextEncoder().encode(JSON.stringify(NET.outEv.slice(-40)));
   const n = ents.length, ns = squads.length, nm = Math.min(msgs.length, 255), na = Math.min(NET.newArrows.length, 1000);
-  const buf = new ArrayBuffer(40 + NT * 30 + n * 7 + ns * 15 + nm * 6 + na * 12 + evB.length), dv = new DataView(buf); let o = 0;
+  const buf = new ArrayBuffer(40 + NT * 30 + n * 7 + (n >> 3) + 1 + ns * 15 + nm * 6 + na * 12 + evB.length), dv = new DataView(buf); let o = 0;
   const u8 = v => dv.setUint8(o++, v), u16 = v => { dv.setUint16(o, clamp(v, 0, 65535)); o += 2; }, i16 = v => { dv.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { dv.setFloat32(o, v); o += 4; }, u32 = v => { dv.setUint32(o, v); o += 4; };
-  u8(87); u8(5); u32(++NET.lastSnapSeq); f32(gameT); u8(PHASES.indexOf(phase)); f32(deployT); u8(NT); u8(zone ? (zone.holder ?? -1) + 1 : 0);
+  u8(87); u8(6); u32(++NET.lastSnapSeq); f32(gameT); u8(PHASES.indexOf(phase)); f32(deployT); u8(NT); u8(zone ? (zone.holder ?? -1) + 1 : 0);
   for (let t = 0; t < NT; t++) { const h = horses[t] || { x: 0, z: 0, face: 0, spd: 0 }, g = NET.gin[t] || {};
     u16(Math.ceil(heroes[t].hp)); u16(heroes[t].kills); u8((elim[t] ? 1 : 0) | (ready.has(t) ? 2 : 0)); u8(place[t] || 0);
     i16(h.x * Q); i16(h.z * Q); i16(h.face % (Math.PI * 2) * 5000); i16(h.spd * 100); u32(g.ack || 0); u32(g.echo || 0); }
-  u16(n);
-  for (const e of ents) { i16(e.x * Q); i16(e.z * Q); dv.setInt8(o++, Math.round(((e.face % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) / (Math.PI * 2) * 250) - 125);
-    u8((e.alive ? 1 : 0) | (e.anim > 0.05 ? 2 : 0) | (e.blocking ? 8 : 0) | (e.mounted ? 16 : 0) | (e.gone ? 32 : 0) | (e.rout ? 64 : 0)); u8(Math.round(clamp(e.hp / e.T.hp, 0, 1) * 255)); }
+  // 兵：変わった者だけ送る（どの兵を送ったかは先頭のビット列。全員を約3秒に1回は送り直す）。1万人でも動いていない兵・倒れた兵の分が減る
+  u16(n); const mo = o; o += (n + 7) >> 3; const seq = NET.lastSnapSeq;
+  for (let i = 0; i < n; i++) { const e = ents[i], fb = Math.round(((e.face % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) / (Math.PI * 2) * 250) - 125;
+    const fl = (e.alive ? 1 : 0) | (e.anim > 0.05 ? 2 : 0) | (e.blocking ? 8 : 0) | (e.mounted ? 16 : 0) | (e.gone ? 32 : 0) | (e.rout ? 64 : 0), hb = Math.round(clamp(e.hp / e.T.hp, 0, 1) * 255);
+    const moved = Math.abs(e.x - e._sx) > 0.03 || Math.abs(e.z - e._sz) > 0.03;
+    let inc = (seq + i) % 24 === 0 || e.type === 'hero' || e._sfl !== fl || e._shp !== hb || (e._sfb !== fb && !moved);
+    if (!inc && moved) inc = !BIG || ((seq + i) & 1) === 0; // 大軍：動いている兵は2回に1回（ゲストは速度で先読みする）
+    if (!inc && !moved && e._smov) inc = true; // 止まった直後は一度送る
+    if (!inc) continue; e._smov = moved;
+    dv.setUint8(mo + (i >> 3), dv.getUint8(mo + (i >> 3)) | (1 << (i & 7)));
+    i16(e.x * Q); i16(e.z * Q); dv.setInt8(o++, fb); u8(fl); u8(hb); e._sx = e.x; e._sz = e.z; e._sfb = fb; e._sfl = fl; e._shp = hb; }
   u8(ns); for (const s of squads) { i16(s.ax * Q); i16(s.az * Q); i16(s.tx * Q); i16(s.tz * Q); i16(s.face * 5000); u8(MODES.indexOf(s.mode)); u8(Math.max(0, s.pending)); u8(Math.round(clamp(s.engaged, 0, 1) * 255)); u8(FORM_IDS.indexOf(s.form)); u8(s.reinfT ? clamp(Math.ceil(s.reinfT - gameT), 1, 255) : 0); u8(Math.round(clamp(s.mor, 0, 100))); }
   u8(nm); for (let i = 0; i < nm; i++) { const m = msgs[i]; u8(m.team); u8(m.squad.idx); i16(m.x * Q); i16(m.z * Q); }
   u16(na); for (let i = 0; i < na; i++) { const a = NET.newArrows[i]; i16(a.x * Q); i16(a.y * Q); i16(a.z * Q); i16(a.vx * 100); i16(a.vy * 100); i16(a.vz * 100); }
@@ -1572,7 +1644,7 @@ function packSnap() {
 function recvSnap(p) {
   const dv = new DataView(p.buffer, p.byteOffset, p.byteLength); let o = 0;
   const u8 = () => dv.getUint8(o++), u16 = () => { const v = dv.getUint16(o); o += 2; return v; }, i16 = () => { const v = dv.getInt16(o); o += 2; return v; }, f32 = () => { const v = dv.getFloat32(o); o += 4; return v; }, u32 = () => { const v = dv.getUint32(o); o += 4; return v; };
-  if (u8() !== 87 || u8() !== 5) return;
+  if (u8() !== 87 || u8() !== 6) return;
   const seq = u32(); if (seq <= NET.lastSnapSeq) return; NET.lastSnapSeq = seq;
   gameT = f32(); const ph = PHASES[u8()] || 'battle'; deployT = f32(); const nt = u8(); const zh = u8() - 1; if (zone) zone.holder = zh;
   if (ph !== phase) { phase = ph; if (ph === 'battle') beginBattleLocal(); }
@@ -1584,11 +1656,14 @@ function recvSnap(p) {
       NET.outEv = NET.outEv.filter(e => e[0] > ack); } }
   const n = u16(); if (n !== ents.length) { console.warn('ents mismatch', n, ents.length); return; }
   const now = performance.now();
-  for (let i = 0; i < n; i++) { const e = ents[i]; const x = i16() / Q, z = i16() / Q, f = dv.getInt8(o++) / 250 * Math.PI * 2, fl = u8(), hpb = u8();
+  const mo = o; o += (n + 7) >> 3;
+  for (let i = 0; i < n; i++) { const e = ents[i]; if (!(dv.getUint8(mo + (i >> 3)) & (1 << (i & 7)))) { if (!(deploying && e.team === ME) && e !== player && (!BIG || seq - (e.nseq || 0) >= 2)) { e.vx = e.vz = 0; } continue; } // 送られてこない兵は止まっている（大軍は2回に1回なので1回分は先読みを続ける）
+    const x = i16() / Q, z = i16() / Q, f = dv.getInt8(o++) / 250 * Math.PI * 2, fl = u8(), hpb = u8();
     if (e === player) { e.alive = !!(fl & 1); continue; }
     if (deploying && e.team === ME) continue; // 布陣中の自軍は手元の配置を使う
     if (!e.alive && (fl & 1)) { e.x = x; e.z = z; e.nx = undefined; e.deadT = 0; e.settled = false; e.shown = undefined; e.mounted = !!e.T.mounted; if (e.h) { e.h.alive = true; e.h.deadT = 0; } } // 援軍で復活
-    if (e.nx !== undefined && Math.hypot(x - e.nx, z - e.nz) < 6) { e.vx = (x - e.nx) / (SNAP_MS / 1000); e.vz = (z - e.nz) / (SNAP_MS / 1000); } else { e.vx = e.vz = 0; if (e.nx === undefined || Math.hypot(x - e.x, z - e.z) > 6) { e.x = x; e.z = z; } }
+    const sdt = Math.max(1, Math.min(4, seq - (e.nseq || seq - 1))) * SNAP_MS / 1000; e.nseq = seq;
+    if (e.nx !== undefined && Math.hypot(x - e.nx, z - e.nz) < 6) { e.vx = (x - e.nx) / sdt; e.vz = (z - e.nz) / sdt; } else { e.vx = e.vz = 0; if (e.nx === undefined || Math.hypot(x - e.x, z - e.z) > 6) { e.x = x; e.z = z; } }
     e.nx = x; e.nz = z; e.nf = f;
     if (e.alive && !(fl & 1)) { if (!(fl & 32) && !e.rout) { SFX.hit(x, e.y, z, e.T.armor ? 'clank' : 'flesh', false); if (Math.random() < 0.4) SFX.grunt(x, e.y, z); } e.x = x; e.z = z; e.px = x; e.pz = z; e.deadT = 0; if (e.h) { e.h.alive = false; e.mounted = false; } }
     e.alive = !!(fl & 1); e.gone = !!(fl & 32); e.rout = !!(fl & 64);
@@ -1691,16 +1766,17 @@ function beginBattleLocal() {
 // ===== メインループ =====
 function step(dt) {
   if (phase === 'deploy') { deployTick(dt, false); buildGrid(); updatePlayer(dt); for (let t = 0; t < NT; t++) { const h = heroes[t]; if (h !== player && !h.squad) { advanceWalk(h, dt); if (horses[t]) advanceHorse(horses[t], dt); } } return; }
-  gameT += dt; buildGrid();
-  for (const s of squads) s.update(dt);
+  gameT += dt; stepNo++; const _p0 = performance.now(); buildGrid(); const _p1 = performance.now();
+  for (const s of squads) s.update(dt); foeGaps(); const _p2 = performance.now();
   for (const e of ents) { if (!e.alive) continue; if (e.type === 'hero' && !e.squad) { if (e !== player) { e.anim = Math.max(0, e.anim - dt); e.cd -= dt; if (e.hitAt > 0) { e.hitAt -= dt; if (e.hitAt <= 0 && !e.W.bow) heroAttack(e); } advanceWalk(e, dt); const hh = horses[e.team]; if (hh) advanceHorse(hh, dt); } continue; }
     e.anim = Math.max(0, e.anim - dt); soldierAI(e, dt);
     if (e.mounted && e.spd > 8 && frameNo % 6 === e.id % 6 && Math.hypot(e.x - camera.position.x, e.z - camera.position.z) < 100) FX.dust(e.x, e.y + 0.2, e.z); }
-  updatePlayer(dt);
+  const _p3 = performance.now(); updatePlayer(dt);
   for (const h of heroes) if (h.alive && !h.squad && gameT - h.lastHurt > 5 && h.hp < h.T.hp) h.hp = Math.min(h.T.hp, h.hp + 10 * dt);
   updateArrows(dt); updateMsgs(dt);
   aiTimer -= dt; if (aiTimer <= 0) { aiTimer = 4; for (const t of aiTeams) aiThink(t); }
   moraleTick(dt); objectives(dt);
+  if (TEST) { const S = window._sprof || (window._sprof = { grid: 0, sq: 0, ents: 0, rest: 0, n: 0 }), _p4 = performance.now(); S.grid += _p1 - _p0; S.sq += _p2 - _p1; S.ents += _p3 - _p2; S.rest += _p4 - _p3; S.n++; }
 }
 function frame(dt) {
   if (running) { if (NET.mode === 'guest') guestTick(dt); else step(dt); }
@@ -1737,7 +1813,9 @@ function startGame(cfg) {
     GEN = { 0: 0, [A]: A }; STANCE = { 0: 'attack', [A]: 'attack' }; }
   const los = cfg.los || [];
   for (let t = 0; t < NT; t++) { const lo = los[t] || (t === 0 ? LO : cpuLoadout()); los[t] = lo; teamArmor[t] = lo.army; heroArmor[t] = lo.self; heroWpn[t] = CMDGEN ? 'baton' : WEAPONS[lo.wpn] ? lo.wpn : 'glaive'; elim[t] = false; }
-  zone = MAPS[MAP].zone ? { ...MAPS[MAP].zone, holder: -1 } : null;
+  zone = MAPS[MAP].zone ? { ...MAPS[MAP].zone, holder: -1 } : null; buildHQ();
+  if (MAP === 'mountain' && SIZE > 6) { SIZE = 6; log('山岳の谷は狭いので、規模は総力戦までにした', '#fa8'); }
+  BIG = [...Array(NT).keys()].reduce((a, t) => a + armyMul(t), 0) * 190 > 4000; // 兵が4000人を超える戦い
   for (let t = 0; t < NT; t++) { const isHuman = t < players.length && !(los[t] && los[t].cpu); if (isHuman) human.add(t); else aiTeams.add(t); spawnArmy(t, los[t], !isHuman); }
   player = heroes[ME]; yaw = teamFrame(ME).a;
   phase = 'deploy'; deployT = DEPLOY_T;
@@ -1759,7 +1837,7 @@ function startGame(cfg) {
   clock.getDelta(); if (!TEST || !params.has('manual')) setTimeout(loop, 0);
   window.G = { FX, bowDraw, bowLoose, ents, squads, msgs, arrows, step, frame, heroes, horses, NET, sendOrder, openMap, selected, orderSelected, orderFormation, issueOrder, playerAttack, tryMount, keys, FORMS, dealDamage, elim, startBattle, pressReady, deployApply, teamFrame, fw, zoneDims, aiTeams, human,
     get player() { return player }, get gameT() { return gameT }, get ME() { return ME }, get ended() { return ended }, get phase() { return phase }, get deployT() { return deployT }, ready, frameNo: () => frameNo, get NT() { return NT }, get zone() { return zone },
-    set spectate(v) { spectate = v; }, get GEN() { return GEN }, get VM() { return VM }, get STANCE() { return STANCE }, setStance, genFlags, camera: () => camera, applyPreset, LO, get SIDE() { return SIDE }, get COOP() { return COOP }, breakSquad, moraleTick, view(o) { if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.tp !== undefined) thirdPerson = o.tp; },
+    set spectate(v) { spectate = v; }, get GEN() { return GEN }, get VM() { return VM }, get STANCE() { return STANCE }, setStance, genFlags, camera: () => camera, scene: () => scene, renderer: () => renderer, packSnap, crowds, get LODR() { return LODR }, set LODR(v) { LODR = v; }, applyPreset, LO, get SIDE() { return SIDE }, get COOP() { return COOP }, breakSquad, moraleTick, view(o) { if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.tp !== undefined) thirdPerson = o.tp; },
     async shot(name) { frame(0.016); if (mapOpen) drawMap(); const url = (mapOpen && params.has('mapshot') ? mapC : renderer.domElement).toDataURL('image/png'); return (await fetch('/shot?name=' + name, { method: 'POST', body: url })).text(); } };
 }
 
@@ -1835,8 +1913,8 @@ const SIZE_SEL = () => +(document.querySelector('#sizes .on')?.dataset.size || 2
 const SELV = (id, k, d) => +(document.querySelector(`#${id} .on`)?.dataset[k] || d), COOP_SEL = () => document.querySelector('#kinds .on')?.dataset.k === 'coop';
 // メニューで選んでいる設定での1軍の人数の倍率（mine=自分の軍、false=敵の軍）
 function menuMul(mine) {
-  if (!COOP_SEL()) return SIZE_SEL() * (NT_SEL() <= 2 ? 1 : 2.3 / NT_SEL());
-  const A = SELV('allies', 'n', 1), tot = SIZE_SEL() * (A <= 1 ? 1 : 1.3); return mine ? tot / A : tot * SELV('odds', 'x', 1) / SELV('foes', 'n', 1);
+  if (!COOP_SEL()) { const m = SIZE_SEL() * (NT_SEL() <= 2 ? 1 : 2.3 / NT_SEL()); return m * capMul(m * NT_SEL()); }
+  const A = SELV('allies', 'n', 1), tot = SIZE_SEL() * (A <= 1 ? 1 : 1.3), k = capMul(tot * (1 + SELV('odds', 'x', 1))); return (mine ? tot / A : tot * SELV('odds', 'x', 1) / SELV('foes', 'n', 1)) * k;
 }
 // 軍の数と戦場の組み合わせ（山岳は2軍だけ、オンラインは人数以上）
 function syncTeamOpts() {
