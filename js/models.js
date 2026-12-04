@@ -651,12 +651,27 @@ const WPN_BUILD = {
     addAlongZ(gb, cyl(0.036, 0.04, 0.12, sg), -0.36, 'steelD'); gb.add(X(sph(0.04, sg, 6), [0, 0, -0.42], [0, 0, 0], [1, 1, 0.6]), 'steel');
     // 穂先：口金・金の輪・細い四角の鋼
     addAlongZ(gb, cyl(0.018, 0.024, 0.16, sg), L1 + 0.02, 'steelD'); gb.add(X(tor(0.024, 0.005, 4, 12), [0, 0, L1 - 0.05]), 'gold');
-    gb.add(X(cone(0.03, 0.34, 4), [0, 0, L1 + 0.27], [Math.PI / 2, 0, Math.PI / 4]), 'steelL');
-    // 燕尾の小旗（軍の色）
-    const pn = new THREE.Shape(); pn.moveTo(0, 0); pn.lineTo(0.78, 0.08); pn.lineTo(0.5, 0.18); pn.lineTo(0.8, 0.29); pn.lineTo(0, 0.34); pn.closePath();
-    const pg = ext(pn, 0.003, 0, 1); pg.rotateY(Math.PI / 2); X(pg, [0, 0.022, L1 - 0.06]); // 穂先の根元から後ろへなびく
-    const pv = pg.attributes.position; for (let i = 0; i < pv.count; i++) { const z = pv.getZ(i), t = (L1 - 0.06 - z); pv.setX(i, pv.getX(i) + Math.sin(t * 9) * 0.025 * t); } pg.computeVertexNormals();
-    gb.add(pg, 'cloth'); gb.add(X(box(0.006, 0.36, 0.024), [0, 0.19, L1 - 0.06]), 'cloth2');
+    gb.add(X(cone(0.03, 0.34, 4), [0, 0, L1 + 0.27], [Math.PI / 2, Math.PI / 4, 0]), 'steelL'); /* 軸まわりに45°回してから前へ倒す */
+    // 燕尾の長旗：上下2枚の尾、縁に別色の帯、金の菱形の紋、なびき＋垂れ（両面）
+    { const Lh = L1 - 0.07, FL = 1.0, H = 0.36, N = 0.42, nu = d ? 22 : 7, nv = d ? 4 : 1;
+      const wave = u => Math.sin(u * 7.5 - 0.6) * 0.045 * Math.pow(u, 1.15), droop = u => 0.04 * u * u;
+      const top = u => H - 0.05 * u, bot = u => 0.05 * u, mid = u => (top(u) + bot(u)) / 2, gap = u => u > FL - N ? (u - FL + N) / N * 0.11 : 0;
+      const P3 = (u, v, xo) => [wave(u) + xo, 0.05 + v - droop(u), Lh - u]; /* 柄より少し上に浮かせて柄と重ならない */
+      const sheet = (u0, u1, lo, hi, xo, mat, n = nu, m = nv) => { const pos = [], idx = []; for (let i = 0; i <= n; i++) { const u = u0 + (u1 - u0) * i / n, a = lo(u), b = hi(u); for (let j = 0; j <= m; j++) pos.push(...P3(u, a + (b - a) * j / m, xo)); }
+        for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const q = i * (m + 1) + j, r = q + m + 1; idx.push(q, r, q + 1, q + 1, r, r + 1); }
+        for (const sd of [1, -1]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos.map((v, k) => k % 3 === 0 ? v + sd * 0.0015 : v), 3));
+          const ix = sd > 0 ? idx : idx.slice(); if (sd < 0) for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } g.setIndex(ix); g.computeVertexNormals(); gb.add(g, mat); } };
+      sheet(0, FL, u => mid(u) + gap(u), top, 0, 'cloth'); sheet(0, FL, bot, u => mid(u) - gap(u), 0, 'cloth'); // 上と下の尾
+      const bw = 0.045; sheet(0, FL, u => top(u) - bw, top, 0.0012, 'cloth2', nu, 1); sheet(0, FL, bot, u => bot(u) + bw, 0.0012, 'cloth2', nu, 1); // 上下の縁の帯
+      sheet(0, 0.06, bot, top, 0.0012, 'cloth2', 2, nv); // 竿側の帯
+      // 菱形の紋（別色・両面）
+      { const cu = 0.24, cv = H / 2, rr = 0.085; sheet(cu - rr * 0.8, cu, u => cv - (u - cu + rr * 0.8) / (rr * 0.8) * rr, u => cv + (u - cu + rr * 0.8) / (rr * 0.8) * rr, 0.0024, 'cloth2', 4, 1);
+        sheet(cu, cu + rr * 0.8, u => cv - (cu + rr * 0.8 - u) / (rr * 0.8) * rr, u => cv + (cu + rr * 0.8 - u) / (rr * 0.8) * rr, 0.0024, 'cloth2', 4, 1); }
+      if (d) { const edge = f => { const pts = []; for (let i = 0; i <= 16; i++) { const u = FL * i / 16; pts.push(P3(u, f(u), 0)); } return pts; };
+        gb.add(tube(edge(top), 0.005, 24, 4), 'gold'); gb.add(tube(edge(bot), 0.005, 24, 4), 'gold'); } // 金の縁取り
+      gb.add(X(tor(r1 + 0.008, 0.007, 4, 12), [0, 0, Lh]), 'gold'); // 竿に結ぶ金の輪
+      gb.add(X(cyl(0.007, 0.007, H + 0.06, 5), [0, 0.02 + (H + 0.06) / 2, Lh]), 'leatherD'); gb.add(X(sph(0.014, 6, 4), [0, 0.05 + H + 0.03, Lh]), 'gold'); // 旗の芯と金の玉
+    }
   },
   spear(gb, d) {
     addAlongZ(gb, cyl(0.017, 0.017, 2.7, d ? 8 : 5), 0.6, 'wood');
