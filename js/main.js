@@ -29,6 +29,8 @@ const TYPES = {
   guard: { name: '親衛隊', label: '衛', hp: 70, dmg: 11, range: 2.2, cd: 0.9, speed: 5.2, n: 12, sp: 1.5, rad: 0.4, wpn: 'poleaxe', d: 'ポールアックスの精鋭。少数だが強い' },
   hero: { name: '将', label: '将', hp: 500, dmg: 30, range: 3.0, cd: 0.55, speed: 5.5, n: 0, rad: 0.45 },
 };
+// 全体の移動速度の倍率（兵・将・伝令・馬）
+const SPEED_MUL = 1.3; for (const k in TYPES) TYPES[k].speed *= SPEED_MUL;
 const COMP_TYPES = ['inf', 'shield', 'pavise', 'spear', 'archer', 'cav', 'guard'];
 // 編成：1〜0番の部隊それぞれの兵種と、将についてくる護衛かどうか
 const DEFAULT_COMP = [{ t: 'inf' }, { t: 'shield' }, { t: 'pavise' }, { t: 'spear' }, { t: 'spear' }, { t: 'archer' }, { t: 'archer' }, { t: 'cav' }, { t: 'cav' }, { t: 'guard', esc: 1 }];
@@ -54,7 +56,7 @@ function formSlots(form, type, n, sp) {
 }
 function formDims(form, type, n, sp) { let x0 = 1e9, x1 = -1e9, z0 = 0; for (const [x, z] of formSlots(form, type, n, sp)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); } return { w: x1 - x0 + sp, d: -z0 + sp }; }
 const MODE_JP = { hold: '待機', move: '移動中', charge: '突撃', follow: '護衛', rout: '敗走', flee: '潰走' };
-const MSG_SPEED = 14, WALL = 265, REINF_T = 60, DEPLOY_T = 90;
+const MSG_SPEED = 14 * 1.3, WALL = 265, REINF_T = 60, DEPLOY_T = 90;
 const TEAM_NAME = ['青', '赤', '緑', '金', '紫'], TEAM_CSS = ['#5a8cff', '#ff5a44', '#4cc35a', '#f0c030', '#b46ae6'];
 const TEAM_BG = ['rgba(25,45,110,.85)', 'rgba(125,25,22,.85)', 'rgba(25,90,35,.85)', 'rgba(130,95,12,.88)', 'rgba(80,30,110,.85)'];
 
@@ -648,7 +650,7 @@ function updatePlayer(dt) {
   p.headP = clamp(pitch * 0.55, -0.5, 0.4);
   const ctl = !mapOpen && !ended && !dragging, h = horses[ME];
   if (p.mounted && h) {
-    let target = 0; if (ctl && keys.KeyW) target = (keys.ShiftLeft || keys.ShiftRight) ? 15 : 8; if (ctl && keys.KeyS) target = -2.5;
+    let target = 0; if (ctl && keys.KeyW) target = ((keys.ShiftLeft || keys.ShiftRight) ? 15 : 8) * 1.2; if (ctl && keys.KeyS) target = -2.5;
     h.spd += clamp(target - h.spd, -9 * dt, (target > h.spd ? 4.5 : 9) * dt);
     let tr = 0; if (ctl && keys.KeyA) tr += 1; if (ctl && keys.KeyD) tr -= 1;
     h.face += tr * dt * (1.8 - Math.min(1, Math.abs(h.spd) / 15) * 0.6);
@@ -669,7 +671,7 @@ function updatePlayer(dt) {
     let mx = 0, mz = 0;
     if (ctl) { if (keys.KeyW) { mx += fx; mz += fz; } if (keys.KeyS) { mx -= fx; mz -= fz; } if (keys.KeyD) { mx += rx; mz += rz; } if (keys.KeyA) { mx -= rx; mz -= rz; } }
     const l = Math.hypot(mx, mz);
-    let sp = (keys.ShiftLeft || keys.ShiftRight ? 7.6 : 4.8) * (p.blocking ? 0.5 : 1) * (p.spdMul || 1);
+    let sp = (keys.ShiftLeft || keys.ShiftRight ? 7.6 : 4.8) * SPEED_MUL * (p.blocking ? 0.5 : 1) * (p.spdMul || 1);
     if (l > 0) { mx /= l; mz /= l; const ah = H(p.x + mx * 1.5, p.z + mz * 1.5), g = H(p.x, p.z); sp *= clamp(1 - (ah - g) / 1.5 * 0.6, 0.55, 1.2) * slowAt(p.x, p.z); }
     let vx = mx * sp, vz = mz * sp;
     forNear(p.x, p.z, 1.8, o => { if (o === p) return; const sx = p.x - o.x, sz = p.z - o.z, sd = sx * sx + sz * sz, R = p.T.rad + radOf(o); if (sd < R * R && sd > 1e-6) { const s = Math.sqrt(sd), k = (R - s) / R * 4; vx += sx / s * k; vz += sz / s * k; } });
