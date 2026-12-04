@@ -8,6 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ARMORS, ARMOR_IDS, WEAPONS, WEAPON_IDS, buildBody, buildProxy, buildLightHelm, buildWeapon, buildShield, buildHorse, buildArrow, armorMaterial, TEAM_CLOTH, TEAM_CLOTH2, CLOTH_TIME, envDressing } from './models.js';
 import { SFX } from './sfx.js';
+import { createCouncil } from './council.js';
 import { Rig, computePose, poseHorse, newOut, newPose, WEAPON_SWING, SWINGS, advanceWalk, advanceHorse, SIDED, SINGLE } from './rig.js';
 
 const $ = id => document.getElementById(id);
@@ -128,6 +129,20 @@ function forestAt(x, z) {
   return true;
 }
 // ===== 陣地（軍ごとの開始位置。b=後ろ向き, l=横向き） =====
+// 上から見た地形の絵（300×300、1px=2m）。戦場の地図と作戦会議の台に使う
+function makeMapImage(mapId) {
+  const M0 = MAP; MAP = mapId; const cv = document.createElement('canvas'); cv.width = cv.height = 300; const mctx = cv.getContext('2d'), id = mctx.createImageData(300, 300);
+  for (let j = 0; j < 300; j++) for (let i = 0; i < 300; i++) { const x = i * 2 - 300, z = j * 2 - 300, h = H(x, z), hx = H(x + 2, z), hz = H(x, z + 2);
+    const shade = clamp(1 + (h - hx) * 0.25 + (h - hz) * 0.25, 0.5, 1.4); const ct = Math.floor(h / 5) !== Math.floor(hx / 5) || Math.floor(h / 5) !== Math.floor(hz / 5);
+    let r = 112 + h * 1.1, g = 122 + h * 0.85, b = 82 + h * 0.75;
+    if (MAP === 'mesa') { r = 170 + h * 2; g = 128 + h * 1.4; b = 88 + h; } else if (MAP === 'snow') { r = 205 + h; g = 210 + h; b = 218 + h; if (h < -1) { r = 150; g = 185; b = 205; } }
+    else if (MAP === 'forest' && forestAt(x, z)) { r *= 0.62; g *= 0.8; b *= 0.6; }
+    if (MAP === 'river' && h < WATER_Y) { const dp = clamp((WATER_Y - h) / 1.8, 0, 1); r = 90 - dp * 40; g = 130 - dp * 40; b = 150 - dp * 20; }
+    if (MAP === 'river' && Math.abs(x - BRIDGE_X) < 3.6 && Math.abs(z - riverZ(x)) < 19) { r = 150; g = 140; b = 125; }
+    if (ct) { r *= 0.72; g *= 0.72; b *= 0.72; } const k = (j * 300 + i) * 4;
+    id.data[k] = clamp(r * shade, 0, 255); id.data[k + 1] = clamp(g * shade, 0, 255); id.data[k + 2] = clamp(b * shade, 0, 255); id.data[k + 3] = 255; }
+  mctx.putImageData(id, 0, 0); MAP = M0; return cv;
+}
 function teamFrame(t) {
   if (MAP === 'mountain') { const sgn = t === 0 ? 1 : -1, z = sgn * 160; return { bx: valleyX(z), bz: z, b: [0, sgn], l: [sgn, 0], face: t === 0 ? Math.PI : 0, a: t === 0 ? 0 : Math.PI }; }
   const a = TEAM_A[t], R = (NT <= 2 || COOP ? 185 : 172) - (BIG ? 40 : 0), off = TEAM_OFF[t] || 0; // 大軍は後ろの列が壁の外へ出ないよう本陣を内側へ
@@ -330,6 +345,7 @@ function spawnArmy(t, lo, ai) {
     let g = squads.find(s => s.team === t && s.escort);
     if (!g) { const [x, z] = fw(t, 0, Z.d1 - 14); g = new Squad(t, 'guard', x, z, F.face, '衛', Math.round(12 * Math.max(1, mul * 0.75))); }
     hero.squad = g; g.members.unshift(hero); g.mode = 'hold'; g.escort = true; guards[t] = g; g.snap();
+    if (COOP && isGen(t) && !ally(t, 0)) { horses[t] = { id: t, x: hero.x, z: hero.z, y: hero.y, face: hero.face, spd: 0, cyc: 0, alive: true, team: t }; hero.mounted = true; } // 敵の総大将は馬に乗る
   } else horses[t] = { id: t, x: hx + 1.5, z: hz, y: H(hx + 1.5, hz), face: F.face, spd: 0, cyc: 0, alive: true, team: t };
 }
 // 1軍の人数の倍率。協力戦は陣営ごとに分け合い、敵側は「敵の兵力」倍
@@ -1187,17 +1203,7 @@ function initRender() {
   FX.init(); initViewmodel();
   // 地図
   mapC = $('map'); fogC = document.createElement('canvas');
-  mapImg = document.createElement('canvas'); mapImg.width = mapImg.height = 300; const mctx = mapImg.getContext('2d'), id = mctx.createImageData(300, 300);
-  for (let j = 0; j < 300; j++) for (let i = 0; i < 300; i++) { const x = i * 2 - 300, z = j * 2 - 300, h = H(x, z), hx = H(x + 2, z), hz = H(x, z + 2);
-    const shade = clamp(1 + (h - hx) * 0.25 + (h - hz) * 0.25, 0.5, 1.4); const ct = Math.floor(h / 5) !== Math.floor(hx / 5) || Math.floor(h / 5) !== Math.floor(hz / 5);
-    let r = 112 + h * 1.1, g = 122 + h * 0.85, b = 82 + h * 0.75;
-    if (MAP === 'mesa') { r = 170 + h * 2; g = 128 + h * 1.4; b = 88 + h; } else if (MAP === 'snow') { r = 205 + h; g = 210 + h; b = 218 + h; if (h < -1) { r = 150; g = 185; b = 205; } }
-    else if (MAP === 'forest' && forestAt(x, z)) { r *= 0.62; g *= 0.8; b *= 0.6; }
-    if (MAP === 'river' && h < WATER_Y) { const dp = clamp((WATER_Y - h) / 1.8, 0, 1); r = 90 - dp * 40; g = 130 - dp * 40; b = 150 - dp * 20; }
-    if (MAP === 'river' && Math.abs(x - BRIDGE_X) < 3.6 && Math.abs(z - riverZ(x)) < 19) { r = 150; g = 140; b = 125; }
-    if (ct) { r *= 0.72; g *= 0.72; b *= 0.72; } const k = (j * 300 + i) * 4;
-    id.data[k] = clamp(r * shade, 0, 255); id.data[k + 1] = clamp(g * shade, 0, 255); id.data[k + 2] = clamp(b * shade, 0, 255); id.data[k + 3] = 255; }
-  mctx.putImageData(id, 0, 0);
+  mapImg = makeMapImage(MAP);
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); if (composer) composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); FX.d.pts.material.uniforms.scale.value = FX.s.pts.material.uniforms.scale.value = innerHeight / 2; });
 }
 
@@ -1790,6 +1796,7 @@ function step(dt) {
     let edt = dt; // 大軍：敵から遠く、カメラからも遠い部隊の兵は数フレームに1回まとめて動かす
     if (LOADK > 1 && e.squad && !e.target && e.squad.mode !== 'flee' && (e.x - camera.position.x) ** 2 + (e.z - camera.position.z) ** 2 > 3600) { if ((stepNo + e.id) % LOADK) continue; edt = dt * LOADK; }
     e.anim = Math.max(0, e.anim - edt); soldierAI(e, edt);
+    if (e.type === 'hero' && e.mounted && horses[e.team]) { const hh = horses[e.team]; hh.x = e.x; hh.z = e.z; hh.y = e.y; hh.face = e.face; hh.spd = e.spd; advanceHorse(hh, edt); } // 馬に乗ったCPUの将：馬を将に合わせる
     if (e.mounted && e.spd > 8 && frameNo % 6 === e.id % 6 && Math.hypot(e.x - camera.position.x, e.z - camera.position.z) < 100) FX.dust(e.x, e.y + 0.2, e.z); }
   const _p3 = performance.now(); updatePlayer(dt);
   for (const h of heroes) if (h.alive && !h.squad && gameT - h.lastHurt > 5 && h.hp < h.T.hp) h.hp = Math.min(h.T.hp, h.hp + 10 * dt);
@@ -1820,6 +1827,7 @@ function pickFoe(self) { return pick(ARMOR_IDS.filter(a => a !== self)); }
 function cpuLoadout() { return { self: pickFoe(''), wpn: pick(WEAPON_IDS.filter(w => w !== 'lance' && w !== 'bow')), army: LO.foe !== 'auto' ? LO.foe : pickFoe(LO.army), comp: pick(CPU_COMPS), cpu: 1 }; }
 function startGame(cfg) {
   if (running || player) return;
+  if (COUNCIL) { COUNCIL.stop(); COUNCIL = null; }
   MAP = MAPS[cfg.map] ? cfg.map : 'hill'; SIZE = cfg.size; NET.mode = cfg.mode; NT = clamp(cfg.nt | 0 || 2, 2, MAP === 'mountain' ? 2 : 5);
   const players = cfg.players || [NET.myId]; ME = cfg.mode === 'guest' ? players.indexOf(NET.myId) : 0;
   NET.players = players; players.forEach((id, t) => NET.teamOf.set(id, t));
@@ -1843,7 +1851,7 @@ function startGame(cfg) {
   player = heroes[ME]; yaw = teamFrame(ME).a;
   phase = 'deploy'; deployT = DEPLOY_T;
   initRender(); initInput();
-  $('start').style.display = 'none'; $('hud').style.display = 'block'; running = true; SFX.init();
+  $('start').style.display = 'none'; $('councilHint').style.display = 'none'; $('hud').style.display = 'block'; running = true; SFX.init();
   if (cfg.mode !== 'solo') {
     if (NET.lobbyIv) clearInterval(NET.lobbyIv); NET.lobbyIv = setInterval(lobbyTick, 2500);
     NET.lastIn = Date.now(); NET.inSeq = 0; NET.sentAt = []; NET.startAt = Date.now();
@@ -1952,7 +1960,34 @@ function syncTeamOpts() {
     setRow('foes', 1, max - a); }
   $('mapDesc').textContent = MAPS[map].d + (max < 5 ? `（${max}軍まで）` : '');
   const per = m => Math.round(LO.comp.reduce((t, q) => t + (q && TYPES[q.t] ? Math.max(4, Math.round(TYPES[q.t].n * m)) : 0), 0));
+  councilSync();
   $('sizeNote').textContent = coop ? `味方 約${per(menuMul(true))}人 × ${SELV('allies', 'n', 1)}軍　対　敵 約${per(menuMul(false))}人 × ${SELV('foes', 'n', 1)}軍` : `1軍 約${per(menuMul(true))}人 × ${cur}軍`;
+}
+// ===== 作戦会議の天幕（ロビーの背景） =====
+let COUNCIL = null;
+function councilSync() {
+  if (!COUNCIL || running) return;
+  const map = document.querySelector('#maps .on')?.dataset.map || 'hill'; COUNCIL.setMap(map);
+  // 台の上のコマ：各軍の本陣の位置（戦場の座標）
+  const coop = COOP_SEL(), list = [];
+  if (map === 'mountain') { list.push({ x: valleyX(160), z: 160, team: 0 }, { x: valleyX(-160), z: -160, team: 1 }); }
+  else if (coop) { const A = SELV('allies', 'n', 1), F = SELV('foes', 'n', 1), n = A + F;
+    for (let t = 0; t < n; t++) { const mine = t < A, k = mine ? A : F, i = mine ? t : t - A, w = k === 1 ? 125 : (250 - 14 * (k - 1)) / k / 2, off = (i - (k - 1) / 2) * (2 * w + 14) * (mine ? 1 : -1), a = mine ? 0 : Math.PI;
+      list.push({ x: Math.sin(a) * 185 + Math.cos(a) * off, z: Math.cos(a) * 185 - Math.sin(a) * off, team: t }); } }
+  else { const n = NT_SEL(), R0 = n <= 2 ? 185 : 172; for (let t = 0; t < n; t++) { const a = t * Math.PI * 2 / n; list.push({ x: Math.sin(a) * R0, z: Math.cos(a) * R0, team: t }); } }
+  COUNCIL.setTeams(list);
+  COUNCIL.setLoadout(LO);
+  // 将軍たち：ソロはあなただけ、オンラインは部屋の全員（入ってきた順に入口から）
+  const online = NET.tr && document.querySelector('#modes .on')?.dataset.mode === 'online';
+  if (online) { const ids = lobbyIds().slice(0, MAX_P); COUNCIL.setPlayers(ids.map((id, i) => ({ key: id, team: i, me: id === NET.myId, lo: id === NET.myId ? LO : ((NET.peers.get(id) || {}).p?.lo || LO_DEF) }))); }
+  else COUNCIL.setPlayers([{ key: 'me', team: 0, me: true, lo: LO }]);
+}
+function councilFocus(mode) { if (COUNCIL) COUNCIL.focus(mode); }
+function initCouncil() {
+  if (COUNCIL) return;
+  try { COUNCIL = createCouncil($('council'), { mapImage: makeMapImage, onPickWeapon: id => { LO.wpn = id; saveLO(); renderArmory(); councilSync(); councilFocus('rack'); } }); }
+  catch (e) { console.warn('council', e); COUNCIL = null; return; }
+  COUNCIL.setPanel($('start').querySelector('.box').offsetWidth); councilSync(); COUNCIL.start();
 }
 function setupMenu() {
   $('maps').innerHTML = Object.entries(MAPS).map(([k, m], i) => `<div class="opt ${i === 0 ? 'on' : ''}" data-map="${k}">${m.name}</div>`).join('');
@@ -1962,7 +1997,11 @@ function setupMenu() {
   $('modes').addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) setMode(o.dataset.mode); });
   $('tabs').addEventListener('click', e => { const o = e.target.closest('.tab'); if (!o) return; $('tabs').querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === o));
     $('pageBattle').style.display = o.dataset.p === 'battle' ? 'block' : 'none'; $('pageArmy').style.display = o.dataset.p === 'army' ? 'block' : 'none'; $('pageArmory').style.display = o.dataset.p === 'armory' ? 'grid' : 'none'; $('pagePreset').style.display = o.dataset.p === 'preset' ? 'block' : 'none'; if (o.dataset.p === 'preset') PSE.open();
-    if (o.dataset.p === 'armory') { initPreview(); rebuildPreview(); renderArmory(); } renderComp(); syncTeamOpts(); });
+    $('start').classList.toggle('wide', o.dataset.p === 'preset'); if (COUNCIL) COUNCIL.setPanel($('start').querySelector('.box').offsetWidth);
+    councilFocus(o.dataset.p === 'armory' ? 'general' : 'table');
+    if (o.dataset.p === 'armory') renderArmory(); renderComp(); syncTeamOpts(); });
+  // 武具：選ぶ欄にカーソルを合わせると、天幕の中のその場所が映る（鎧＝あなたの将、武器＝武器置き、自軍の兵＝入口の衛兵）
+  for (const [id, m] of [['selfList', 'general'], ['wpnList', 'rack'], ['armyList', 'guards'], ['foeList', 'table']]) $(id).addEventListener('mouseenter', () => councilFocus(m));
   $('pageArmy').addEventListener('change', e => { const i = e.target.dataset.i, j = e.target.dataset.e;
     if (i !== undefined) LO.comp[+i] = e.target.value ? { t: e.target.value, esc: LO.comp[+i]?.esc ? 1 : 0 } : null;
     if (j !== undefined && LO.comp[+j]) LO.comp[+j].esc = e.target.checked ? 1 : 0;
@@ -1973,7 +2012,7 @@ function setupMenu() {
     else if (validComp(LO.compSaves[k].comp)) LO.comp = LO.compSaves[k].comp.map(q => q ? { ...q } : null);
     saveLO(); renderComp(); syncTeamOpts(); return; } });
   $('pageArmy').addEventListener('click', e => { const p = e.target.closest('[data-preset]'); if (e.target.closest('#compReset') || p) { LO.comp = (p ? CPU_COMPS[+p.dataset.preset] : DEFAULT_COMP).map(q => ({ ...q })); saveLO(); renderComp(); syncTeamOpts(); } });
-  $('pageArmory').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) { LO[c.dataset.k] = c.dataset.id; saveLO();
+  $('pageArmory').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) { LO[c.dataset.k] = c.dataset.id; saveLO(); councilFocus({ self: 'general', wpn: 'rack', army: 'guards', foe: 'table' }[c.dataset.k]); councilSync();
       if (PV) { if (c.dataset.k === 'army' || c.dataset.k === 'foe') PV.mode = 'army'; else PV.mode = 'hero'; $('pvMode').querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x.dataset.m === PV.mode)); rebuildPreview(); } renderArmory(); }
     const m = e.target.closest('#pvMode .opt'); if (m && PV) { PV.mode = m.dataset.m; $('pvMode').querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === m)); rebuildPreview(); renderArmory(); }
     if (e.target.closest('#pvHorse') && PV) { PV.mounted = !PV.mounted; $('pvHorse').classList.toggle('on', PV.mounted); PV.mode = 'hero'; rebuildPreview(); renderArmory(); } });
@@ -1981,7 +2020,7 @@ function setupMenu() {
   $('room').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
   $('again').onclick = () => { if (NET.mode === 'solo') location.reload(); else location.href = location.pathname + '?room=' + NET.room + (params.get('net') ? '&net=' + params.get('net') : ''); };
   addEventListener('beforeunload', () => { try { NET.tr && NET.tr.pub('p/' + NET.myId, ''); } catch (e) {} });
-  renderComp(); syncTeamOpts();
+  renderComp(); initCouncil(); syncTeamOpts();
 }
 // =====================================================================
 // 陣形プリセットの編集（ロビー）：布陣の地図と同じく上から見て、部隊をドラッグで並べる
@@ -2105,4 +2144,4 @@ if (TEST && params.get('kind')) document.querySelector(`#kinds [data-k=${params.
 if (params.get('room')) { setMode('online'); $('room').value = params.get('room'); joinRoom(); }
 else if (TEST && params.get('map')) { if (params.get('lo')) Object.assign(LO, JSON.parse(params.get('lo'))); startGame({ map: params.get('map'), size: +(params.get('size') || 2), nt: +(params.get('nt') || 2), mode: 'solo', rule: params.get('rule') || 'gen', cmd: +(params.get('cmd') || 0), coop: params.has('coop'), allies: +params.get('coop') || 1, odds: +(params.get('odds') || 1) }); }
 else if (TEST && params.get('armory')) { $('tabs').querySelector('[data-p=armory]').click(); }
-window.WARLORD = { PSE, get PV() { return PV; }, renderArmory, rebuildPreview, pvFrame, LO };
+window.WARLORD = { PSE, get PV() { return PV; }, get COUNCIL() { return COUNCIL; }, renderArmory, rebuildPreview, pvFrame, LO };

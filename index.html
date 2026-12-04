@@ -14,6 +14,20 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:"Noto
 #start,#end{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:20;overflow:auto;
   background:radial-gradient(ellipse at 50% 30%,#3a2c1a 0%,#14100a 60%,#070504 100%)}
 #end{display:none;background:rgba(0,0,0,.72)}
+/* ロビー：作戦会議の天幕を背景に、設定は右のパネル */
+#council{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:19}
+#start{background:none;justify-content:flex-end;align-items:stretch;pointer-events:none}
+#start .box{pointer-events:auto;width:min(560px,100vw);margin:0;border-radius:0;border-width:0 0 0 1px;max-height:100vh;overflow:auto;padding:16px 20px;
+  background:linear-gradient(90deg,rgba(18,14,9,.80),rgba(18,14,9,.93) 30%);box-shadow:-20px 0 60px rgba(0,0,0,.55);backdrop-filter:blur(3px)}
+#start.wide .box{width:min(1000px,100vw)}
+#start h1{font-size:40px;letter-spacing:7px}
+#start .tab{padding:8px 14px;letter-spacing:1px;white-space:nowrap}
+#start #pageArmory{grid-template-columns:1fr}
+#start #pv,#start #pvMode{display:none}
+#start .lists{max-height:none;overflow:visible}
+#start .cards{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+#councilHint{position:fixed;left:18px;bottom:14px;z-index:20;font-size:12px;color:#e8dcc2;text-shadow:0 1px 3px #000;pointer-events:none}
+@media (max-width:900px){#start .box{width:100vw}}
 .box{width:min(1180px,96vw);background:linear-gradient(#1d1710ee,#120e09ee);border:1px solid #6d5634;border-radius:6px;padding:20px 26px;margin:auto;box-shadow:0 10px 60px #000,inset 0 0 0 1px #2a2014}
 h1{margin:0;font-family:Cinzel,serif;font-size:56px;letter-spacing:10px;color:#e9c77a;text-shadow:0 2px 0 #5a3d12,0 0 30px #a0702055}
 .sub{color:#bfae8e;margin:2px 0 12px;letter-spacing:2px}
@@ -110,6 +124,8 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
 <canvas id="gl"></canvas>
 <div id="dmg"></div>
 
+<canvas id="council"></canvas>
+<div id="councilHint">作戦会議の天幕 ― 武具タブで鎧・武器の欄にカーソルを合わせると、その場所が映る。武器置きの武器はクリックで手に取れる</div>
 <div id="start"><div class="box">
   <h1>WARLORD</h1>
   <div class="sub">伝令の戦場 ― 将として前線に立ち、伝令で全軍を動かせ</div>
@@ -242,7 +258,7 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
 <div id="mapwrap"><div id="formBar"></div><canvas id="map"></canvas><div id="maphelp">左クリック:選択（Shiftで追加） ／ 右クリック:移動 ／ Shift+右クリック:突撃 ／ 上のボタン:陣形 ／ H:待機 R:集結 ／ Tab:閉じる</div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/main.js":"./js/main.js?v=20261204122830","./js/models.js":"./js/models.js?v=20261204122830","./js/rig.js":"./js/rig.js?v=20261204122830","./js/armor.js":"./js/armor.js?v=20261204122830","./js/sfx.js":"./js/sfx.js?v=20261204122830"}}</script>
-<script type="module" src="js/main.js?v=20261204122830"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/main.js":"./js/main.js?v=20261204125629","./js/models.js":"./js/models.js?v=20261204125629","./js/rig.js":"./js/rig.js?v=20261204125629","./js/armor.js":"./js/armor.js?v=20261204125629","./js/sfx.js":"./js/sfx.js?v=20261204125629","./js/council.js":"./js/council.js?v=20261204125629"}}</script>
+<script type="module" src="js/main.js?v=20261204125629"></script>
 </body>
 </html>
