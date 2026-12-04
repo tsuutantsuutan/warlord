@@ -38,7 +38,7 @@ const CPU_COMPS = [DEFAULT_COMP,
   [{ t: 'cav' }, { t: 'cav' }, { t: 'cav' }, { t: 'inf' }, { t: 'spear' }, { t: 'spear' }, { t: 'archer' }, { t: 'shield' }, { t: 'inf' }, { t: 'guard', esc: 1 }],
   [{ t: 'pavise' }, { t: 'pavise' }, { t: 'shield' }, { t: 'spear' }, { t: 'archer' }, { t: 'archer' }, { t: 'archer' }, { t: 'inf' }, { t: 'cav' }, { t: 'guard', esc: 1 }],
   [{ t: 'inf' }, { t: 'inf' }, { t: 'inf' }, { t: 'shield' }, { t: 'spear' }, { t: 'spear' }, { t: 'archer' }, { t: 'cav' }, { t: 'cav' }, { t: 'guard', esc: 1 }]];
-const MODES = ['hold', 'move', 'charge', 'follow', 'rout', 'flee'];
+const MODES = ['hold', 'move', 'charge', 'follow', 'rout', 'flee', 'retreat'];
 // 陣形（Q を押しながら 1〜7）。spd=移動速度の倍率
 const FORMS = { line: { name: '横隊', spd: 1, d: '3列ほどの横長。基本の形' }, single: { name: '一列', spd: 0.95, d: '全員が横一列。正面がいちばん広い' },
   column: { name: '縦隊', spd: 1.15, d: '細長く深い。移動が速いが横から弱い' }, block: { name: '方陣', spd: 0.85, d: '正方形の密集。騎兵の突撃に強い' },
@@ -55,7 +55,7 @@ function formSlots(form, type, n, sp) {
   return out;
 }
 function formDims(form, type, n, sp) { let x0 = 1e9, x1 = -1e9, z0 = 0; for (const [x, z] of formSlots(form, type, n, sp)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); } return { w: x1 - x0 + sp, d: -z0 + sp }; }
-const MODE_JP = { hold: '待機', move: '移動中', charge: '突撃', follow: '護衛', rout: '敗走', flee: '潰走' };
+const MODE_JP = { hold: '待機', move: '移動中', charge: '突撃', follow: '護衛', rout: '敗走', flee: '潰走', retreat: '撤退' };
 const MSG_SPEED = 14 * 1.3, WALL = 265, REINF_T = 60, DEPLOY_T = 90;
 const TEAM_NAME = ['青', '赤', '緑', '金', '紫'], TEAM_CSS = ['#5a8cff', '#ff5a44', '#4cc35a', '#f0c030', '#b46ae6'];
 const TEAM_BG = ['rgba(25,45,110,.85)', 'rgba(125,25,22,.85)', 'rgba(25,90,35,.85)', 'rgba(130,95,12,.88)', 'rgba(80,30,110,.85)'];
@@ -247,6 +247,7 @@ class Squad {
       if (this.engaged < 0.05) this.mor = Math.min(100, this.mor + ((nearH ? 4.5 : 1.5) + aura) * dt); else if (nearH || aura) this.mor = Math.min(100, this.mor + (nearH ? 1.2 : 0.8) * dt);
       if (this.mor <= 0) breakSquad(this);
     }
+    if (this.mode === 'retreat') { const [hx, hz] = fw(this.team, this.home.lx * 0.6, zoneDims(this.team).d1 - 8); this.tx = hx; this.tz = hz; this.tface = teamFrame(this.team).face; } // 撤退：本陣へ（交戦中でも振り切って下がる）
     if (this.mode === 'follow') { const h = heroes[this.team]; if (h.alive && !h.squad) { const [nx, nz] = this.followPoint(); if (Math.hypot(nx - this.tx, nz - this.tz) > 3) { this.tx = nx; this.tz = nz; } this.tface = h.face; } }
     const dx = this.tx - this.ax, dz = this.tz - this.az, d = Math.hypot(dx, dz);
     this.moving = d > 1.5;
@@ -258,11 +259,13 @@ class Squad {
       if (this.mode === 'follow') sp *= 1.35;
       const ah = H(this.ax + dx / d * 2, this.az + dz / d * 2), y0 = H(this.ax, this.az); sp *= clamp(1 - (ah - y0) / 2 * 1.1, 0.35, 1.2);
       if (this.mode === 'flee') sp *= 1.3;
+      else if (this.mode === 'retreat') sp *= 1.5;
       else { if (this.mode !== 'charge' && lag > 10) sp *= 0.25;
         if (this.engaged > 0.35 && this.mode !== 'charge') sp = 0; }
       const st = Math.min(d, sp * dt); this.ax += dx / d * st; this.az += dz / d * st;
       if (d > 3) this.face = lerpAngle(this.face, Math.atan2(dx, dz), dt * 2.5);
     } else if (this.mode === 'move' || this.mode === 'charge') this.mode = 'hold';
+    else if (this.mode === 'retreat') { this.mode = 'hold'; teamLog(this.team, `第${this.num}隊(${this.T.name})が本陣まで撤退した`, '#9f9'); }
     if (!this.moving && this.tface !== null) this.face = lerpAngle(this.face, this.tface, dt * 1.6);
     this.layout();
   }
@@ -273,7 +276,7 @@ class Squad {
   }
 }
 // 士気を削る（将が率いる隊は崩れにくい）
-function shake(s, v) { if (!s || s.mode === 'rout' || s.mode === 'flee') return; const h = s.members[0]; if (genNear(s.team, s.cx, s.cz)) v *= 0.65; s.mor -= v * (h && h.type === 'hero' && h.alive ? 0.4 : 1); }
+function shake(s, v) { if (!s || s.mode === 'rout' || s.mode === 'flee') return; const h = s.members[0]; if (genNear(s.team, s.cx, s.cz)) v *= 0.65; if (s.mode === 'retreat') v *= 0.25; /* 命令での撤退は隊列を保って下がるので崩れにくい */ s.mor -= v * (h && h.type === 'hero' && h.alive ? 0.4 : 1); }
 function breakSquad(s) {
   s.mode = 'flee'; s.fleeT = gameT; s.mor = 0; s.tface = null;
   teamLog(s.team, `第${s.num}隊(${s.T.name})が崩れて逃げ出した！`, '#f86');
@@ -451,7 +454,7 @@ function soldierAI(e, dt) {
     if (e.routT <= 0) { e.alive = false; e.gone = true; if (e.h) e.h.alive = false; return; }
     const F = teamFrame(e.team); moveEnt(e, e.x + F.b[0] * 30 + Math.sin(e.id) * 8, e.z + F.b[1] * 30 + Math.cos(e.id) * 8, T.speed * 1.2, dt, true); return; }
   e.cd -= dt; e.scd -= dt; e.think -= dt;
-  if (S.mode === 'flee') { e.target = null; e.blocking = false; e.ready = false; moveEnt(e, e.sx, e.sz, T.speed * (e.spdMul || 1) * 1.1, dt, true); return; }
+  if (S.mode === 'flee' || S.mode === 'retreat') { e.target = null; e.blocking = false; e.ready = false; moveEnt(e, e.sx, e.sz, T.speed * (e.spdMul || 1) * (S.mode === 'retreat' ? 1.3 : 1.1), dt, true); return; }
   if (e.target && !e.target.alive) e.target = null;
   if (e.think <= 0) {
     e.think = 0.25 + Math.random() * 0.2;
@@ -481,6 +484,9 @@ function soldierAI(e, dt) {
 // ===== 伝令 =====
 function sendOrder(team, s, order) {
   const src = heroes[team]; if (!src.alive || !s.alive.length) return;
+  if (order.mode === 'retreat') { // 撤退は角笛の合図：伝令を待たずにすぐ届く（潰走中の隊には届かない）
+    if (s.mode === 'flee' || s.mode === 'rout') return; for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].squad === s) { msgs.splice(i, 1); s.pending--; }
+    applyOrder(s, order); if (team === ME && (src.hornT || -9) < gameT - 1) { src.hornT = gameT; SFX.horn(); } teamLog(team, `角笛：第${s.num}隊(${s.T.name})に撤退の合図`, '#fd8'); return; }
   msgs.push({ team, squad: s, order, x: src.x, z: src.z, y: src.y, face: 0, chk: 0, cyc: Math.random() }); s.pending++;
   const eta = Math.hypot(s.cx - src.x, s.cz - src.z) / MSG_SPEED;
   teamLog(team, `第${s.num}隊(${s.T.name})へ伝令 → ${order.form ? FORMS[order.form].name + 'に組め' : MODE_JP[order.mode]}　到着まで約${Math.ceil(eta)}秒`, '#cde');
@@ -490,6 +496,7 @@ function applyOrder(s, o) {
   s.tface = typeof o.face === 'number' ? o.face : null;
   if (o.mode === 'hold') { s.tx = s.ax; s.tz = s.az; s.mode = 'hold'; }
   else if (o.mode === 'follow') s.mode = 'follow';
+  else if (o.mode === 'retreat') { s.mode = 'retreat'; s.escort = false; }
   else { s.tx = o.x; s.tz = o.z; s.mode = o.mode; if (o.mode === 'charge' && s.alive.length) SFX.warcry(s.cx, s.cz, s.alive.length); }
 }
 function updateMsgs(dt) {
@@ -712,7 +719,7 @@ function deployApply(s, o, quiet) {
 }
 function issueOrder(s, o) {
   if (phase === 'deploy') return deployApply(s, o);
-  if (NET.mode === 'guest') { pushEv(['o', s.idx, o.mode, +(o.x || 0).toFixed(1), +(o.z || 0).toFixed(1), o.form || '', typeof o.face === 'number' ? +o.face.toFixed(3) : null]); log(`第${s.num}隊へ伝令を準備中…`, '#99a'); }
+  if (NET.mode === 'guest') { pushEv(['o', s.idx, o.mode, +(o.x || 0).toFixed(1), +(o.z || 0).toFixed(1), o.form || '', typeof o.face === 'number' ? +o.face.toFixed(3) : null]); if (o.mode === 'retreat') { if ((player.hornT || -9) < gameT - 1) { player.hornT = gameT; SFX.horn(); } log(`角笛：第${s.num}隊に撤退の合図`, '#fd8'); } else log(`第${s.num}隊へ伝令を準備中…`, '#99a'); }
   else sendOrder(ME, s, o);
 }
 function orderSelected(mode, pt) {
@@ -720,6 +727,7 @@ function orderSelected(mode, pt) {
   const sel = [...selected].map(n => squads.find(s => s.team === ME && s.num === n)).filter(s => s && s.alive.length);
   if (!sel.length) { log('部隊が選択されていない（数字キーで選択）', '#fa8'); return; }
   if (mode === 'hold') { for (const s of sel) issueOrder(s, { mode: 'hold' }); return; }
+  if (mode === 'retreat') { if (phase === 'deploy') return; for (const s of sel) issueOrder(s, { mode: 'retreat' }); return; }
   if (mode === 'rally') { for (const s of sel) { if (s.escort) { if (s.mode !== 'follow') issueOrder(s, { mode: 'follow' }); } else issueOrder(s, { mode: 'move', x: player.x + (Math.random() - 0.5) * 20, z: player.z + (Math.random() - 0.5) * 20 }); } return; }
   if (mode === 'escort') { // 護衛にする／外す
     for (const s of sel) { if (phase === 'deploy') deployApply(s, { mode: 'follow' }); else if (s.mode === 'follow') { s.escort = false; issueOrder(s, { mode: 'hold' }); } else { s.escort = true; issueOrder(s, { mode: 'follow' }); } }
@@ -802,7 +810,7 @@ function updateHUD(dt) {
   const al = ents.filter(e => ally(e.team, ME) && e.alive).length, seen = ents.filter(e => !ally(e.team, ME) && e.alive && e.seen).length;
   $('obj').innerHTML = `${o}<br>${armies}　｜　味方 ${al}　見えている敵 ${seen}${spectate ? '　<span style="color:#9cf">観戦中（WASD・Space/C で移動）</span>' : ''}`;
   const h = horses[ME], near = h && !player.mounted && Math.hypot(player.x - h.x, player.z - h.z) < 3.5;
-  $('hint').innerHTML = `<b>F</b> 照準へ移動 <b>C</b> 突撃 <b>H</b> 待機 <b>R</b> 集結 <b>G</b> 護衛 <b>T</b> 構え${isGen(ME) && NT > 2 ? ' <b>B</b> 全軍方針' : ''}<br><b>Tab</b> 地図 <b>1-0</b> 部隊 <b>@</b> 全部隊 <b>V</b> 視点 <b>E</b> ${player.mounted ? '下馬' : '乗馬'}<br><b>Q</b>＋数字 陣形（横隊・一列・縦隊・方陣・楔形・散開・盾壁）`;
+  $('hint').innerHTML = `<b>F</b> 照準へ移動 <b>C</b> 突撃 <b>H</b> 待機 <b>X</b> 撤退 <b>R</b> 集結 <b>G</b> 護衛 <b>T</b> 構え${isGen(ME) && NT > 2 ? ' <b>B</b> 全軍方針' : ''}<br><b>Tab</b> 地図 <b>1-0</b> 部隊 <b>@</b> 全部隊 <b>V</b> 視点 <b>E</b> ${player.mounted ? '下馬' : '乗馬'}<br><b>Q</b>＋数字 陣形（横隊・一列・縦隊・方陣・楔形・散開・盾壁）`;
   $('wpninfo').innerHTML = `${WEAPONS[player.wpn].name}　${ARMORS[heroArmor[ME]].name}${player.mounted ? `　<span style="color:#e8c77a">騎乗中 ${Math.round(Math.abs(h.spd) * 3.6)}km/h</span>` : near ? '　<span style="color:#e8c77a">E で乗馬</span>' : ''}`;
   $('lockmsg').style.display = (document.pointerLockElement || mapOpen || TEST || ended || $('end').style.display === 'flex') ? 'none' : 'block';
   $('netinfo').textContent = (PERF.fps ? `${PERF.fps}fps 画質${{ auto: '自動', high: '高', mid: '中', low: '低' }[LO.q] || '自動'}${LO.q === 'auto' ? `(${Math.round(curPR * 100)}%${usePost ? '' : '・軽量'})` : ''}　` : '') + (NET.mode === 'solo' ? '' : `オンライン（${NET.mode === 'host' ? 'ホスト' : 'ゲスト'}・${NET.via}）部屋 ${NET.room}　${NET.ping ? `遅延 約${NET.ping}ms` : ''}`);
@@ -1522,6 +1530,7 @@ function initInput() {
     if (e.code === 'KeyF' && !mapOpen) orderSelected('move', aimPoint());
     if (e.code === 'KeyC' && !mapOpen && player.alive) orderSelected('charge', aimPoint());
     if (e.code === 'KeyH') orderSelected('hold');
+    if (e.code === 'KeyX' && !e.repeat) orderSelected('retreat');
     if (e.code === 'KeyR') orderSelected('rally');
     if (e.code === 'KeyE' && !e.repeat) tryMount();
     if (e.code === 'KeyV' && !e.repeat) { thirdPerson = !thirdPerson; hudT = 0; }
