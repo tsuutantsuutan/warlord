@@ -1381,7 +1381,7 @@ function render(dt) {
     if (dead) { if (e.deadT < 0.55 && e.deadT + dt >= 0.55 && e.shown !== false && Math.hypot(e.x - cp.x, e.z - cp.z) < 70) FX.dust(e.x, e.y, e.z, e.mounted || e.h ? 1.5 : 1.1); e.deadT += dt; }
     e.hitAge = (e.hitAge ?? 9) + dt; e.blockAge = (e.blockAge ?? 9) + dt;
     const vis = !e.gone && (e.team === ME || e.seen || (dead && Math.hypot(e.x - cp.x, e.z - cp.z) < 80));
-    if (!vis) { e.shown = false; continue; }
+    if (!vis || (dead && QS === QUAL.low && e.deadT > 3)) { e.shown = false; continue; } // 画質「低」：倒れた兵は3秒で消す
     const dx = e.x - cp.x, dz = e.z - cp.z, d2 = dx * dx + dz * dz;
     if (!dead && (e.spd || 0) > 2.5 && d2 < 90 * 90 && MAP !== 'snow' && Math.random() < (e.spd - 2) * dt * (e.mounted ? 0.9 : 0.12)) FX.dust(e.x, e.y, e.z, e.mounted ? 1 : 0.45); // 走る兵の足もとから土煙（見えている兵だけ）
     if (d2 > 35 * 35 && (dx * cdir.x + dz * cdir.z) < -0.45 * Math.sqrt(d2)) { e.shown = false; continue; } // 背後の遠い兵は描かない
