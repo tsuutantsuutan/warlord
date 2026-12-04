@@ -83,7 +83,7 @@ export function createCouncil(canvas, api) {
   WEAPON_IDS.forEach((id, i) => { const g = new THREE.Group(), m = new THREE.Mesh(buildWeapon(id, 0, true), MAT); m.castShadow = true;
     m.rotation.set(-Math.PI / 2, 0, 0); g.add(m); g.rotation.y = -Math.PI / 2; // +z（刃先）を上へ、刃を部屋の中へ向ける
     const bb = new THREE.Box3().setFromObject(g); const z = RACK.z0 + (RACK.z1 - RACK.z0) * (i / Math.max(1, WEAPON_IDS.length - 1));
-    g.position.set(RACK.x, 0.14 - bb.min.y, z); m.userData.wpn = id; pickable.push(m); rack.add(g); rackW.set(id, g); });
+    g.position.set(RACK.x, 0.14 - bb.min.y, z); g.userData.top = bb.max.y - bb.min.y + 0.14; m.userData.wpn = id; pickable.push(m); rack.add(g); rackW.set(id, g); });
 
   // ---------- 名札 ----------
   function tag(text, color) {
@@ -145,6 +145,13 @@ export function createCouncil(canvas, api) {
     for (const G of C.gens.values()) if (!keep.has(G.key) && !G.leaving) { G.leaving = true; G.path = [...route(G.e, INSIDE), DOOR]; }
     first = false;
   };
+  // 武器の強さのゲージ（威力・振りの速さ・一度に斬れる人数・間合い）。最大は武器置きの中で一番の物
+  const MX = { dmg: 0, spd: 0, hit: 0, rng: 0 }; for (const id of WEAPON_IDS) { const W = WEAPONS[id]; MX.dmg = Math.max(MX.dmg, W.dmg); MX.spd = Math.max(MX.spd, 1 / W.cd); MX.hit = Math.max(MX.hit, W.maxHits); MX.rng = Math.max(MX.rng, W.range); }
+  const statEl = api.statsEl; let statId = null;
+  function statHTML(id) { const W = WEAPONS[id], bar = (lbl, v, max, txt, cls) => `<div class="ws"><span>${lbl}</span><b><i class="${cls || ''}" style="width:${Math.max(4, Math.min(100, v / max * 100)).toFixed(0)}%"></i></b><em>${txt}</em></div>`;
+    return `<h4>${W.name}</h4>` + bar('威力', W.dmg, MX.dmg, W.dmg + (W.lance ? '<small>（突撃で最大 約' + Math.round(W.dmg * (1.2 + 18 / 3.2)) + '）</small>' : ''), 'd')
+      + bar('振りの速さ', 1 / W.cd, MX.spd, W.cd + '秒', 's') + bar('同時に斬れる', W.maxHits, MX.hit, W.maxHits + '人', 'h') + bar('間合い', W.range, MX.rng, W.range + 'm', 'r')
+      + `<p>${[W.pierce ? '鎧を貫く' : '', W.shield ? '盾つき' : '', W.bow ? '弓（引き絞って放つ）' : '', W.twoHand ? '両手持ち' : ''].filter(Boolean).join('・')}</p>`; }
   C.setLoadout = lo => { C.lo = { ...lo }; setGuards(ARMORS[lo.army] ? lo.army : 'milanese');
     for (const [id, g] of rackW) g.userData.on = id === lo.wpn; };
   C.focus = mode => { if (VIEWS[mode]) C.mode = mode; };
@@ -179,6 +186,11 @@ export function createCouncil(canvas, api) {
     // 武器置き：選んだ武器を手前へ少し出して光らせる
     for (const [id, g] of rackW) { const on = g.userData.on; g.position.x += ((on ? RACK.x - 0.22 : RACK.x) - g.position.x) * Math.min(1, dt * 6); if (on) glow.position.set(g.position.x - 0.4, 1.4, g.position.z); }
     glow.intensity += ((C.mode === 'rack' ? 4 : 1.2) - glow.intensity) * Math.min(1, dt * 4);
+    if (statEl) { const id = C.lo && C.lo.wpn, g = rackW.get(id), show = C.mode === 'rack' && g && C.t > 1;
+      statEl.classList.toggle('on', !!show);
+      if (show) { if (statId !== id) { statId = id; statEl.innerHTML = statHTML(id); statEl.classList.remove('pop'); void statEl.offsetWidth; statEl.classList.add('pop'); }
+        _v.set(g.position.x, Math.min(g.userData.top, 2.5) * 0.62, g.position.z).project(cam); // 浮いた武器の横（画面の座標）
+        const b = canvas.getBoundingClientRect(); statEl.style.left = ((_v.x + 1) / 2 * b.width + b.left - 24) + 'px'; statEl.style.top = ((1 - _v.y) / 2 * b.height + b.top) + 'px'; } }
     const V = VIEWS[C.mode], k = Math.min(1, dt * (C.t < 3.5 ? 0.9 : 2.6)); /* はじめはゆっくり天幕に入る */ C.camP.lerp(_v.set(...V.p), k); C.camT.lerp(_v.set(...V.t), k);
     const fv = V.fov || 38; if (Math.abs(cam.fov - fv) > 0.01) { cam.fov += (fv - cam.fov) * k; resize(); }
     cam.position.copy(C.camP); cam.lookAt(C.camT);
@@ -191,7 +203,7 @@ export function createCouncil(canvas, api) {
   let last = performance.now();
   function loop() { if (!C.run) return; requestAnimationFrame(loop); const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; frame(dt); }
   C.start = () => { if (C.run) return; C.run = true; last = performance.now(); loop(); };
-  C.stop = () => { C.run = false; canvas.style.display = 'none'; r.dispose(); };
+  C.stop = () => { C.run = false; canvas.style.display = 'none'; if (statEl) statEl.style.display = 'none'; r.dispose(); };
   C.frame = frame;
   return C;
 }

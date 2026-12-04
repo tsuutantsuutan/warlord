@@ -1917,7 +1917,8 @@ function pvFrame() {
   PV.r.render(PV.sc, PV.cam);
 }
 function renderArmory() {
-  const card = (kind, id, o, on) => `<div class="card ${on ? 'on' : ''}" data-k="${kind}" data-id="${id}"><b>${o.name}</b><span>${o.era || ''}</span></div>`;
+  if ($('compList')) setTimeout(renderComp, 0); // 下の帯のまとめ（自分の鎧・武器）も新しくする
+  const card = (kind, id, o, on) => `<div class="card ${on ? 'on' : ''}" data-k="${kind}" data-id="${id}"><b>${o.name}</b><span>${kind === 'wpn' ? `威力${o.dmg}・${o.cd}秒・${o.maxHits}人` : o.era || ''}</span></div>`; // 武器は威力・振りの速さ・一度に斬れる人数
   $('selfList').innerHTML = ARMOR_IDS.map(id => card('self', id, ARMORS[id], LO.self === id)).join('');
   $('wpnList').innerHTML = WEAPON_IDS.map(id => card('wpn', id, WEAPONS[id], LO.wpn === id)).join('');
   $('armyList').innerHTML = ARMOR_IDS.map(id => card('army', id, ARMORS[id], LO.army === id)).join('');
@@ -1996,7 +1997,7 @@ function councilFrame() { if (!COUNCIL) return; const st = $('start'), b = st.qu
   COUNCIL.setFrame(center ? 0 : parseFloat(getComputedStyle(b).width) + 26, 0); }
 function initCouncil() {
   if (COUNCIL) return;
-  try { COUNCIL = createCouncil($('council'), { mapImage: makeMapImage, onPickWeapon: id => { LO.wpn = id; saveLO(); renderArmory(); councilSync(); councilFocus('rack'); } }); }
+  try { COUNCIL = createCouncil($('council'), { statsEl: $('wpnStats'), mapImage: makeMapImage, onPickWeapon: id => { LO.wpn = id; saveLO(); renderArmory(); councilSync(); councilFocus('rack'); } }); }
   catch (e) { console.warn('council', e); COUNCIL = null; return; }
   councilFrame(); councilSync(); COUNCIL.start();
   // 始まり：暗転から明けて、入口の外から天幕の中へ入っていく。そのあと旗・札・出陣が出てくる
