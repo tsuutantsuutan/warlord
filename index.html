@@ -14,20 +14,81 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:"Noto
 #start,#end{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:20;overflow:auto;
   background:radial-gradient(ellipse at 50% 30%,#3a2c1a 0%,#14100a 60%,#070504 100%)}
 #end{display:none;background:rgba(0,0,0,.72)}
-/* ロビー：作戦会議の天幕を背景に、設定は右のパネル */
+/* ===== ロビー：作戦会議の天幕。上に旗のタブ、場面に合わせて羊皮紙の札、下に出陣 ===== */
 #council{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:19}
-#start{background:none;justify-content:flex-end;align-items:stretch;pointer-events:none}
-#start .box{pointer-events:auto;width:min(560px,100vw);margin:0;border-radius:0;border-width:0 0 0 1px;max-height:100vh;overflow:auto;padding:16px 20px;
-  background:linear-gradient(90deg,rgba(18,14,9,.80),rgba(18,14,9,.93) 30%);box-shadow:-20px 0 60px rgba(0,0,0,.55);backdrop-filter:blur(3px)}
-#start.wide .box{width:min(1000px,100vw)}
-#start h1{font-size:40px;letter-spacing:7px}
-#start .tab{padding:8px 14px;letter-spacing:1px;white-space:nowrap}
+#start{background:none;display:block;pointer-events:none;overflow:hidden}
+#start>*{pointer-events:auto}
+/* 上：紋章の題字と、吊り下がった旗のタブ */
+#lobbyTop{position:absolute;left:0;right:0;top:0;display:flex;align-items:flex-start;gap:22px;padding:0 22px;pointer-events:none;
+  background:linear-gradient(rgba(10,6,3,.65),rgba(10,6,3,0));transform:translateY(-110%);transition:transform .9s cubic-bezier(.2,.8,.2,1)}
+#lobbyTop>*{pointer-events:auto}
+.crest{padding-top:12px}
+#start h1{font-size:34px;letter-spacing:6px;margin:0;line-height:1}
+#start .sub{font-size:12px;margin:3px 0 0;letter-spacing:6px;color:#d8c49a}
+#tabs{display:flex;gap:10px;border:none;margin:0 auto 0 0;padding:0}
+#start .tab{position:relative;width:92px;padding:10px 6px 30px;text-align:center;color:#f3e3bb;font-weight:700;letter-spacing:1px;font-size:14px;white-space:nowrap;cursor:pointer;
+  background:linear-gradient(#5e1612,#7c1d17 60%,#5a130f);border:none;border-radius:0;clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%);
+  box-shadow:inset 0 0 0 2px #b8913f;transform-origin:50% 0;transition:padding .25s,filter .25s;filter:brightness(.82)}
+#start .tab i{display:block;font-style:normal;font-size:22px;color:#e9c77a;font-family:"Noto Serif JP",serif;margin-bottom:2px}
+#start .tab:hover{filter:brightness(1.05);animation:sway 1.6s ease-in-out infinite}
+#start .tab.on{padding-bottom:46px;filter:brightness(1.15);background:linear-gradient(#8a221b,#a52a20 60%,#7a1c15)}
+@keyframes sway{0%,100%{transform:rotate(0)}30%{transform:rotate(1.6deg)}70%{transform:rotate(-1.6deg)}}
+/* 札（羊皮紙） */
+#start .box{position:absolute;top:150px;bottom:104px;left:26px;width:430px;margin:0;padding:18px 22px 20px;overflow:auto;border-radius:3px;
+  color:#2e2013;background:radial-gradient(ellipse at 30% 20%,#f3e8cc,#e3d2a8 60%,#cdb684);border:1px solid #9b7d4a;
+  box-shadow:0 14px 40px rgba(0,0,0,.6),inset 0 0 50px rgba(110,70,20,.35),inset 0 0 0 6px rgba(255,248,225,.25);
+  opacity:0;transform:translateX(-40px) rotate(-1.2deg);transition:opacity .45s,transform .55s cubic-bezier(.2,.8,.2,1),width .35s,left .35s}
+#start.ready .box{opacity:1;transform:none}
+#start.ready #lobbyTop{transform:none}
+#start.flip .box{opacity:0;transform:translateX(-26px) rotate(-1deg);transition:none}
+#start[data-tab=rules] .box{width:470px}
+#start[data-tab=army] .box{width:560px}
+#start[data-tab=armory] .box{width:440px}
+#start[data-tab=preset] .box{left:50%;width:min(1000px,94vw);transform:translateX(-50%)}
+#start[data-tab=preset].flip .box{transform:translateX(-50%) translateY(20px)}
+#start[data-tab=help] .box{left:50%;width:min(760px,94vw);transform:translateX(-50%)}
+#start[data-tab=help].flip .box{transform:translateX(-50%) translateY(20px)}
+#start .page{display:none}
+#start[data-tab=map] #pageMap,#start[data-tab=rules] #pageRules,#start[data-tab=army] #pageArmy,#start[data-tab=preset] #pagePreset,#start[data-tab=armory] #pageArmory,#start[data-tab=help] #pageHelp{display:block}
+#start #pageArmory{display:none}#start[data-tab=armory] #pageArmory{display:block}
+/* 札の中の部品をインクと蝋の色に */
+#start .box .lbl{color:#6b1d16;font-weight:700;letter-spacing:1px;margin-top:10px;border-bottom:1px solid rgba(107,29,22,.25);padding-bottom:2px}
+#start .box .opt,#start .box .card{background:rgba(255,250,235,.45);border:1px solid #a88a58;color:#2e2013;border-radius:3px;transition:background .15s,transform .15s}
+#start .box .opt:hover,#start .box .card:hover{background:rgba(255,250,235,.85);transform:translateY(-1px)}
+#start .box .opt.on,#start .box .card.on{background:linear-gradient(#9a2a20,#701a13);border-color:#4e100b;color:#fbefd2;box-shadow:0 2px 6px rgba(80,10,5,.4)}
+#start .box .card span{color:#6a5536}#start .box .card.on span{color:#e7cfa2}
+#start .box .opt.dis{opacity:.35}
+#start .box [style*="color"]{color:#5a4428 !important}
+#start .box #mapDesc,#start .box #typeHelp,#start .box #psHelp,#start .box .note{color:#5a4428}
+#start .box #compInfo,#start .box #lobbyStatus{color:#7a2a18}
+#start .box input,#start .box select{background:#fbf4e2;color:#2e2013;border:1px solid #9b7d4a}
+#start .box .btn{background:#7c1d17;color:#f6e7c4}
+#start .box kbd{background:#efe2c2;border-color:#9b7d4a;color:#3a2a18}
+#start .box table{color:#3a2a18}
+#start .box #onlineBox{background:rgba(110,70,20,.12)}
+#start .box #compSaves .cs{background:rgba(255,250,235,.35);border-color:#b39a6a}
+#start .box #compSaves .csl{color:#3a2a18}#start .box #compSaves sup{color:#8a1f1a}
+#start .box .crow{border-bottom-color:rgba(110,70,20,.25)}#start .box .crow b{color:#7c1d17}
+#start .box #psTools button{background:#efe2c2;color:#2e2013;border-color:#9b7d4a}
+#start .box #psSide div.on{background:#7c1d17;color:#fff}
+#start .box #desc{background:rgba(110,70,20,.1);color:#2e2013}#start .box #desc h3{color:#6b1d16}#start .box #desc .stat{color:#2f5a2a}
+#start .box::-webkit-scrollbar{width:8px}#start .box::-webkit-scrollbar-thumb{background:#a88a58;border-radius:4px}
 #start #pageArmory{grid-template-columns:1fr}
 #start #pv,#start #pvMode{display:none}
 #start .lists{max-height:none;overflow:visible}
-#start .cards{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
-#councilHint{position:fixed;left:18px;bottom:14px;z-index:20;font-size:12px;color:#e8dcc2;text-shadow:0 1px 3px #000;pointer-events:none}
-@media (max-width:900px){#start .box{width:100vw}}
+#start .cards{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
+#start #compList{grid-template-columns:1fr}
+/* 下：まとめと出陣 */
+#lobbyBar{position:absolute;left:0;right:0;bottom:0;height:92px;display:flex;align-items:center;justify-content:center;gap:24px;
+  background:linear-gradient(rgba(10,6,3,0),rgba(10,6,3,.75));transform:translateY(110%);transition:transform .9s cubic-bezier(.2,.8,.2,1) .15s}
+#start.ready #lobbyBar{transform:none}
+#start #loSummary{margin:0;max-width:46vw;font-size:13px;color:#f0dfb4;text-shadow:0 1px 3px #000}
+#start .go{margin:0;padding:14px 54px;font-size:22px;letter-spacing:10px;border-radius:40px;background:radial-gradient(circle at 50% 35%,#c23a2c,#7c1d17 70%);color:#fbefd2;border:2px solid #e9c77a;
+  box-shadow:0 0 0 4px rgba(0,0,0,.35),0 6px 24px rgba(0,0,0,.6);text-shadow:0 1px 2px #000;animation:pulse 2.4s ease-in-out infinite}
+#start .go:disabled{background:#4a3c26;color:#9a8b70;border-color:#6d5634;animation:none}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 4px rgba(0,0,0,.35),0 6px 24px rgba(0,0,0,.6)}50%{box-shadow:0 0 0 4px rgba(0,0,0,.35),0 0 30px rgba(233,199,122,.55)}}
+#fadeIn{position:fixed;inset:0;background:#000;z-index:30;pointer-events:none;transition:opacity 1.6s}
+@media (max-width:900px){#start .box{left:8px !important;right:8px;width:auto !important;transform:none !important;top:132px}#start .tab{width:64px;font-size:12px}.crest{display:none}}
 .box{width:min(1180px,96vw);background:linear-gradient(#1d1710ee,#120e09ee);border:1px solid #6d5634;border-radius:6px;padding:20px 26px;margin:auto;box-shadow:0 10px 60px #000,inset 0 0 0 1px #2a2014}
 h1{margin:0;font-family:Cinzel,serif;font-size:56px;letter-spacing:10px;color:#e9c77a;text-shadow:0 2px 0 #5a3d12,0 0 30px #a0702055}
 .sub{color:#bfae8e;margin:2px 0 12px;letter-spacing:2px}
@@ -125,13 +186,21 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
 <div id="dmg"></div>
 
 <canvas id="council"></canvas>
-<div id="councilHint">作戦会議の天幕 ― 武具タブで鎧・武器の欄にカーソルを合わせると、その場所が映る。武器置きの武器はクリックで手に取れる</div>
-<div id="start"><div class="box">
-  <h1>WARLORD</h1>
-  <div class="sub">伝令の戦場 ― 将として前線に立ち、伝令で全軍を動かせ</div>
-  <div id="tabs"><div class="tab on" data-p="battle">戦場</div><div class="tab" data-p="army">編成</div><div class="tab" data-p="preset">陣形プリセット</div><div class="tab" data-p="armory">武具（鎧・武器）</div></div>
-
-  <div id="pageBattle">
+<div id="fadeIn"></div>
+<div id="start" data-tab="map">
+  <div id="lobbyTop">
+    <div class="crest"><h1>WARLORD</h1><div class="sub">伝令の戦場</div></div>
+    <div id="tabs">
+      <div class="tab on" data-p="map"><i>壱</i>戦場</div>
+      <div class="tab" data-p="rules"><i>弐</i>軍勢と勝敗</div>
+      <div class="tab" data-p="army"><i>参</i>編成</div>
+      <div class="tab" data-p="preset"><i>肆</i>陣形</div>
+      <div class="tab" data-p="armory"><i>伍</i>武具</div>
+      <div class="tab" data-p="help"><i>陸</i>心得</div>
+    </div>
+  </div>
+  <div class="box">
+  <div class="page" id="pageMap">
     <div class="lbl">対戦</div>
     <div class="row" id="modes">
       <div class="opt on" data-mode="solo">ソロ（CPUの将と対戦）</div>
@@ -145,6 +214,8 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
     <div class="lbl">戦場 <span id="cfgnote" style="color:#998;font-size:12px;font-weight:400"></span></div>
     <div class="row" id="maps"></div>
     <div id="mapDesc"></div>
+  </div>
+  <div class="page" id="pageRules">
     <div class="lbl">戦い方</div>
     <div class="row" id="kinds">
       <div class="opt on" data-k="ffa">乱戦（ほかの軍はすべて敵）</div>
@@ -190,28 +261,8 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
     <div class="row" id="qual">
       <div class="opt on" data-q="auto">自動</div><div class="opt" data-q="high">高</div><div class="opt" data-q="mid">中</div><div class="opt" data-q="low">低（軽い・倒れた兵は消える）</div>
     </div>
-    <div id="loSummary"></div>
-    <table>
-      <tr><td><kbd>WASD</kbd> 移動 / <kbd>Shift</kbd> 走る / <kbd>Space</kbd> ジャンプ</td><td><kbd>左クリック</kbd> 攻撃（弓は長押しで引き絞り、離して放つ）/ <kbd>右クリック</kbd> または <kbd>T</kbd>（押している間）防御</td></tr>
-      <tr><td><kbd>E</kbd> 馬に乗る・降りる（騎乗中：W/S 速度、A/D 向き）</td><td><kbd>V</kbd> 一人称 / 三人称の切り替え</td></tr>
-      <tr><td><kbd>1</kbd>〜<kbd>0</kbd> 部隊選択（Shift併用で追加）/ <kbd>@</kbd> 全部隊</td><td><kbd>Tab</kbd> 戦場地図</td></tr>
-      <tr><td><kbd>F</kbd> 照準地点へ移動 / <kbd>C</kbd> 照準地点へ突撃</td><td><kbd>H</kbd> 待機 / <kbd>X</kbd> 撤退（戦闘中でも振り切って本陣へ下がる） / <kbd>R</kbd> 自分の元へ集結 / <kbd>G</kbd> 護衛にする・外す / <kbd>B</kbd> 全軍への号令（協力戦の総大将）</td></tr>
-      <tr><td colspan="2"><kbd>Q</kbd>を押しながら<kbd>1</kbd>〜<kbd>7</kbd> 陣形（横隊・一列・縦隊・方陣・楔形・散開・盾壁）。複数の部隊を選ぶと軍全体が並び直す ／ 三人称はホイールで寄る・引く</td></tr>
-      <tr><td colspan="2" style="color:#9cf">開戦前に布陣の時間がある（90秒）。地図で部隊をドラッグして並べ、陣形と護衛を決めて Enter。部隊が4分の1を切ると60秒後に本陣から援軍が来る。</td></tr>
-      <tr><td colspan="2" style="color:#9f9">兵には士気（部隊一覧の緑のバー）がある。側面・背後・突撃・奇襲・損害で下がり、0になると潰走する。将のそばや戦っていない間は回復し、しばらくすると立て直す。</td></tr>
-      <tr><td colspan="2" style="color:#e9c77a">命令は伝令が馬で届ける。遠い部隊ほど遅く、伝令が敵に捕まると届かない。敵は味方の視界内にいるときしか見えない。</td></tr>
-    </table>
-    <button class="go" id="go">出陣</button>
   </div>
-
-  <div id="pagePreset" style="display:none">
-    <div class="lbl">陣形プリセット ― 軍全体の並び方を3つまで作っておける。試合中は <kbd>Q</kbd>＋<kbd>8</kbd>/<kbd>9</kbd>/<kbd>0</kbd>（布陣中は地図の上のボタンでも）で、その並びに組み直す</div>
-    <div id="psSlots"></div>
-    <div id="psTools"></div>
-    <div id="psWrap"><canvas id="pcv"></canvas><div id="psSide"></div></div>
-    <div id="psHelp">左クリック：部隊を選ぶ（Shiftで追加・何もない所をドラッグで範囲選択）／ ドラッグ：動かす ／ <b>向き</b>：各部隊から伸びる<b>黄色い丸</b>をドラッグ（選んだ部隊はまとめて回る）・右クリックでその方向・上のボタン（「並びごと」は位置ごと回る）／ <b>丸で囲んだ▲の将もドラッグで動かせる</b> ／ ホイール：拡大・縮小 ／ 上が敵の方向。試合では、布陣中は本陣の将の位置から、戦闘中は<b>あなたの今いる位置を「将」の場所として、向いている方向</b>を正面に組む。布陣中は将（あなた）もその位置へ移る。護衛の部隊は将についていくので動かない</div>
-  </div>
-  <div id="pageArmy" style="display:none">
+  <div class="page" id="pageArmy">
     <div class="lbl">部隊の編成 ― 1〜0番の部隊に好きな兵種を入れる（数字キーでその部隊を選ぶ）。「護衛」にした部隊は将のそばについてくる</div>
     <div id="compList"></div>
     <div id="compInfo"></div>
@@ -222,7 +273,15 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
     <div id="typeHelp"></div>
   </div>
 
-  <div id="pageArmory">
+  <div class="page" id="pagePreset">
+    <div class="lbl">陣形プリセット ― 軍全体の並び方を3つまで作っておける。試合中は <kbd>Q</kbd>＋<kbd>8</kbd>/<kbd>9</kbd>/<kbd>0</kbd>（布陣中は地図の上のボタンでも）で、その並びに組み直す</div>
+    <div id="psSlots"></div>
+    <div id="psTools"></div>
+    <div id="psWrap"><canvas id="pcv"></canvas><div id="psSide"></div></div>
+    <div id="psHelp">左クリック：部隊を選ぶ（Shiftで追加・何もない所をドラッグで範囲選択）／ ドラッグ：動かす ／ <b>向き</b>：各部隊から伸びる<b>黄色い丸</b>をドラッグ（選んだ部隊はまとめて回る）・右クリックでその方向・上のボタン（「並びごと」は位置ごと回る）／ <b>丸で囲んだ▲の将もドラッグで動かせる</b> ／ ホイール：拡大・縮小 ／ 上が敵の方向。試合では、布陣中は本陣の将の位置から、戦闘中は<b>あなたの今いる位置を「将」の場所として、向いている方向</b>を正面に組む。布陣中は将（あなた）もその位置へ移る。護衛の部隊は将についていくので動かない</div>
+  </div>
+
+  <div class="page" id="pageArmory">
     <div class="lists">
       <div class="lbl">あなた（将）の鎧</div><div class="cards" id="selfList"></div>
       <div class="lbl">あなたの武器</div><div class="cards" id="wpnList"></div>
@@ -233,10 +292,25 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
       <div class="row" id="pvMode"><div class="opt on" data-m="hero">将</div><div class="opt" data-m="army">自軍の兵</div><div class="opt" id="pvHorse">馬に乗せる</div></div>
       <canvas id="pv"></canvas>
       <div id="desc"></div>
-      <div style="font-size:11px;color:#8a7b62">ドラッグで回転。形は博物館の実物写真（ref/SOURCES.md）を元に作っている。</div>
+      <div class="note">形は博物館の実物写真（ref/SOURCES.md）を元に作っている。</div>
     </div>
   </div>
-</div></div>
+  <div class="page" id="pageHelp">
+    <div class="lbl">操作と戦の心得</div>
+    <table>
+      <tr><td><kbd>WASD</kbd> 移動 / <kbd>Shift</kbd> 走る / <kbd>Space</kbd> ジャンプ</td><td><kbd>左クリック</kbd> 攻撃（弓は長押しで引き絞り、離して放つ）/ <kbd>右クリック</kbd> または <kbd>T</kbd>（押している間）防御</td></tr>
+      <tr><td><kbd>E</kbd> 馬に乗る・降りる（騎乗中：W/S 速度、A/D 向き）</td><td><kbd>V</kbd> 一人称 / 三人称の切り替え</td></tr>
+      <tr><td><kbd>1</kbd>〜<kbd>0</kbd> 部隊選択（Shift併用で追加）/ <kbd>@</kbd> 全部隊</td><td><kbd>Tab</kbd> 戦場地図</td></tr>
+      <tr><td><kbd>F</kbd> 照準地点へ移動 / <kbd>C</kbd> 照準地点へ突撃</td><td><kbd>H</kbd> 待機 / <kbd>X</kbd> 撤退（戦闘中でも振り切って本陣へ下がる） / <kbd>R</kbd> 自分の元へ集結 / <kbd>G</kbd> 護衛にする・外す / <kbd>B</kbd> 全軍への号令（協力戦の総大将）</td></tr>
+      <tr><td colspan="2"><kbd>Q</kbd>を押しながら<kbd>1</kbd>〜<kbd>7</kbd> 陣形（横隊・一列・縦隊・方陣・楔形・散開・盾壁）。複数の部隊を選ぶと軍全体が並び直す ／ 三人称はホイールで寄る・引く</td></tr>
+      <tr><td colspan="2" style="color:#9cf">開戦前に布陣の時間がある（90秒）。地図で部隊をドラッグして並べ、陣形と護衛を決めて Enter。部隊が4分の1を切ると60秒後に本陣から援軍が来る。</td></tr>
+      <tr><td colspan="2" style="color:#9f9">兵には士気（部隊一覧の緑のバー）がある。側面・背後・突撃・奇襲・損害で下がり、0になると潰走する。将のそばや戦っていない間は回復し、しばらくすると立て直す。</td></tr>
+      <tr><td colspan="2" style="color:#e9c77a">命令は伝令が馬で届ける。遠い部隊ほど遅く、伝令が敵に捕まると届かない。敵は味方の視界内にいるときしか見えない。</td></tr>
+    </table>
+  </div>
+  </div>
+  <div id="lobbyBar"><div id="loSummary"></div><button class="go" id="go">出陣</button></div>
+</div>
 
 <div id="end"><div class="box" style="text-align:center;width:min(560px,94vw)">
   <h1 id="endt">勝利</h1><div class="sub" id="ends"></div>
@@ -258,7 +332,7 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
 <div id="mapwrap"><div id="formBar"></div><canvas id="map"></canvas><div id="maphelp">左クリック:選択（Shiftで追加） ／ 右クリック:移動 ／ Shift+右クリック:突撃 ／ 上のボタン:陣形 ／ H:待機 R:集結 ／ Tab:閉じる</div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/main.js":"./js/main.js?v=20261204125629","./js/models.js":"./js/models.js?v=20261204125629","./js/rig.js":"./js/rig.js?v=20261204125629","./js/armor.js":"./js/armor.js?v=20261204125629","./js/sfx.js":"./js/sfx.js?v=20261204125629","./js/council.js":"./js/council.js?v=20261204125629"}}</script>
-<script type="module" src="js/main.js?v=20261204125629"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/main.js":"./js/main.js?v=20261204130631","./js/models.js":"./js/models.js?v=20261204130631","./js/rig.js":"./js/rig.js?v=20261204130631","./js/armor.js":"./js/armor.js?v=20261204130631","./js/sfx.js":"./js/sfx.js?v=20261204130631","./js/council.js":"./js/council.js?v=20261204130631"}}</script>
+<script type="module" src="js/main.js?v=20261204130631"></script>
 </body>
 </html>

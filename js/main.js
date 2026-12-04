@@ -1342,7 +1342,7 @@ function updateBowVM(dt) {
   const ny = -0.16 - pull * 0.42 + Math.sin(B.vib * 40) * B.vib * 0.012, nock = _bA.set(0, ny, 0);
   bowString(B.s1, _bT, nock); bowString(B.s2, _bL, nock);
   B.ar.visible = arrow; B.ar.position.set(0.012, ny, 0);
-  const rv = pull > 0.35; B.fr.visible = false; // 引き手の前腕は顔の横で画面の外 if (B.lh) { B.lh.position.set(0, 0, 0); B.rh.position.set(0.0, ny - 0.03, -0.03); B.rh.visible = rv; } // 引き手は引いている間だけ（ほかは画面の外）
+  const rv = pull > 0.35; B.fr.visible = false; // 引き手の前腕は顔の横で画面の外
   // 前腕は肩の方へ（左手=握り、右手=弦）
   const inv = _qe.copy(VM.holder.quaternion), toCam = v => v.set(-v.x, v.y, -v.z).applyQuaternion(inv).add(VM.holder.position); // inner は y 回りに半回転
   for (const [fa, w, sh] of [[B.fl, toCam(_vx.set(0, -0.075, 0)), [-0.55, -0.75, -0.1]], [B.fr, toCam(_vy.set(0, ny - 0.03, -0.03)), [0.35, -0.55, 0.3]]]) {
@@ -1827,7 +1827,7 @@ function pickFoe(self) { return pick(ARMOR_IDS.filter(a => a !== self)); }
 function cpuLoadout() { return { self: pickFoe(''), wpn: pick(WEAPON_IDS.filter(w => w !== 'lance' && w !== 'bow')), army: LO.foe !== 'auto' ? LO.foe : pickFoe(LO.army), comp: pick(CPU_COMPS), cpu: 1 }; }
 function startGame(cfg) {
   if (running || player) return;
-  if (COUNCIL) { COUNCIL.stop(); COUNCIL = null; }
+  if (COUNCIL) { COUNCIL.stop(); COUNCIL = null; } if ($('fadeIn')) $('fadeIn').style.display = 'none';
   MAP = MAPS[cfg.map] ? cfg.map : 'hill'; SIZE = cfg.size; NET.mode = cfg.mode; NT = clamp(cfg.nt | 0 || 2, 2, MAP === 'mountain' ? 2 : 5);
   const players = cfg.players || [NET.myId]; ME = cfg.mode === 'guest' ? players.indexOf(NET.myId) : 0;
   NET.players = players; players.forEach((id, t) => NET.teamOf.set(id, t));
@@ -1851,7 +1851,7 @@ function startGame(cfg) {
   player = heroes[ME]; yaw = teamFrame(ME).a;
   phase = 'deploy'; deployT = DEPLOY_T;
   initRender(); initInput();
-  $('start').style.display = 'none'; $('councilHint').style.display = 'none'; $('hud').style.display = 'block'; running = true; SFX.init();
+  $('start').style.display = 'none'; $('hud').style.display = 'block'; running = true; SFX.init();
   if (cfg.mode !== 'solo') {
     if (NET.lobbyIv) clearInterval(NET.lobbyIv); NET.lobbyIv = setInterval(lobbyTick, 2500);
     NET.lastIn = Date.now(); NET.inSeq = 0; NET.sentAt = []; NET.startAt = Date.now();
@@ -1983,11 +1983,26 @@ function councilSync() {
   else COUNCIL.setPlayers([{ key: 'me', team: 0, me: true, lo: LO }]);
 }
 function councilFocus(mode) { if (COUNCIL) COUNCIL.focus(mode); }
+// タブ：札をめくり直し、天幕のカメラをその場面へ（戦場＝台を真上から、武具＝あなたの将 など）
+const TAB_VIEW = { map: 'mapTop', rules: 'table', army: 'pieces', preset: 'table', armory: 'general', help: 'table' };
+function showTab(p) {
+  const st = $('start'); if (!st) return; $('tabs').querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.p === p));
+  st.classList.add('flip'); st.dataset.tab = p; void st.offsetWidth; st.classList.remove('flip');
+  if (p === 'preset') PSE.open(); if (p === 'armory') renderArmory();
+  councilFocus(TAB_VIEW[p] || 'table'); councilFrame(); renderComp(); syncTeamOpts();
+}
+// 札が左にあるときは、天幕の絵を右へずらして札に隠れないように
+function councilFrame() { if (!COUNCIL) return; const st = $('start'), b = st.querySelector('.box'), center = st.dataset.tab === 'preset' || st.dataset.tab === 'help';
+  COUNCIL.setFrame(center ? 0 : parseFloat(getComputedStyle(b).width) + 26, 0); }
 function initCouncil() {
   if (COUNCIL) return;
   try { COUNCIL = createCouncil($('council'), { mapImage: makeMapImage, onPickWeapon: id => { LO.wpn = id; saveLO(); renderArmory(); councilSync(); councilFocus('rack'); } }); }
   catch (e) { console.warn('council', e); COUNCIL = null; return; }
-  COUNCIL.setPanel($('start').querySelector('.box').offsetWidth); councilSync(); COUNCIL.start();
+  councilFrame(); councilSync(); COUNCIL.start();
+  // 始まり：暗転から明けて、入口の外から天幕の中へ入っていく。そのあと旗・札・出陣が出てくる
+  requestAnimationFrame(() => { const f = $('fadeIn'); if (f) f.style.opacity = 0; });
+  setTimeout(() => $('start').classList.add('ready'), TEST ? 0 : 2300);
+  addEventListener('resize', councilFrame);
 }
 function setupMenu() {
   $('maps').innerHTML = Object.entries(MAPS).map(([k, m], i) => `<div class="opt ${i === 0 ? 'on' : ''}" data-map="${k}">${m.name}</div>`).join('');
@@ -1995,11 +2010,7 @@ function setupMenu() {
   $('qual').addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o) return; LO.q = o.dataset.q; saveLO(); $('qual').querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === o)); });
   for (const g of ['maps', 'sizes', 'teams', 'kinds', 'allies', 'foes', 'odds', 'rules', 'roles']) $(g).addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o || o.classList.contains('dis')) return; $(g).querySelectorAll('.opt').forEach(x => x.classList.remove('on')); o.classList.add('on'); syncTeamOpts(); renderComp(); });
   $('modes').addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) setMode(o.dataset.mode); });
-  $('tabs').addEventListener('click', e => { const o = e.target.closest('.tab'); if (!o) return; $('tabs').querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === o));
-    $('pageBattle').style.display = o.dataset.p === 'battle' ? 'block' : 'none'; $('pageArmy').style.display = o.dataset.p === 'army' ? 'block' : 'none'; $('pageArmory').style.display = o.dataset.p === 'armory' ? 'grid' : 'none'; $('pagePreset').style.display = o.dataset.p === 'preset' ? 'block' : 'none'; if (o.dataset.p === 'preset') PSE.open();
-    $('start').classList.toggle('wide', o.dataset.p === 'preset'); if (COUNCIL) COUNCIL.setPanel($('start').querySelector('.box').offsetWidth);
-    councilFocus(o.dataset.p === 'armory' ? 'general' : 'table');
-    if (o.dataset.p === 'armory') renderArmory(); renderComp(); syncTeamOpts(); });
+  $('tabs').addEventListener('click', e => { const o = e.target.closest('.tab'); if (o) showTab(o.dataset.p); });
   // 武具：選ぶ欄にカーソルを合わせると、天幕の中のその場所が映る（鎧＝あなたの将、武器＝武器置き、自軍の兵＝入口の衛兵）
   for (const [id, m] of [['selfList', 'general'], ['wpnList', 'rack'], ['armyList', 'guards'], ['foeList', 'table']]) $(id).addEventListener('mouseenter', () => councilFocus(m));
   $('pageArmy').addEventListener('change', e => { const i = e.target.dataset.i, j = e.target.dataset.e;
@@ -2143,5 +2154,6 @@ setupMenu();
 if (TEST && params.get('kind')) document.querySelector(`#kinds [data-k=${params.get('kind')}]`)?.click();
 if (params.get('room')) { setMode('online'); $('room').value = params.get('room'); joinRoom(); }
 else if (TEST && params.get('map')) { if (params.get('lo')) Object.assign(LO, JSON.parse(params.get('lo'))); startGame({ map: params.get('map'), size: +(params.get('size') || 2), nt: +(params.get('nt') || 2), mode: 'solo', rule: params.get('rule') || 'gen', cmd: +(params.get('cmd') || 0), coop: params.has('coop'), allies: +params.get('coop') || 1, odds: +(params.get('odds') || 1) }); }
-else if (TEST && params.get('armory')) { $('tabs').querySelector('[data-p=armory]').click(); }
+else if (TEST && params.get('armory')) showTab('armory');
+else if (TEST && params.get('tab')) showTab(params.get('tab'));
 window.WARLORD = { PSE, get PV() { return PV; }, get COUNCIL() { return COUNCIL; }, renderArmory, rebuildPreview, pvFrame, LO };

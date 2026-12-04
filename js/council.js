@@ -9,9 +9,23 @@ const TABLE = 1.0, MAPW = 2.7; // 台の高さ・地図の一辺（m）。地図
 // 台のまわりの立ち位置（0 があなた）。face は台の中心を向く
 const SLOTS = [[0, 2.15], [-2.15, 0.15], [2.15, 0.15], [-1.0, -2.05], [1.0, -2.05]].map(([x, z]) => ({ x, z, face: Math.atan2(-x, -z) }));
 const DOOR = { x: 0, z: -9.5 }, INSIDE = { x: 0, z: -5.2 };
+// 台をよけて歩く道：まっすぐ行けなければ台の角の外側を回る
+const TB = 2.0, CORN = [[-2.6, -2.6], [2.6, -2.6], [2.6, 2.6], [-2.6, 2.6]].map(([x, z]) => ({ x, z }));
+const clear = (a, b) => { for (let i = 1; i < 24; i++) { const t = i / 24, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; if (Math.abs(x) < TB && Math.abs(z) < TB) return false; } return true; };
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+function route(a, b) {
+  if (clear(a, b)) return [b];
+  let best = null, bl = 1e9;
+  for (const c of CORN) if (clear(a, c) && clear(c, b)) { const l = dist(a, c) + dist(c, b); if (l < bl) { bl = l; best = [c, b]; } }
+  for (const c of CORN) for (const d of CORN) if (c !== d && clear(a, c) && clear(c, d) && clear(d, b)) { const l = dist(a, c) + dist(c, d) + dist(d, b); if (l < bl) { bl = l; best = [c, d, b]; } }
+  return best || [b];
+}
 const RACK = { x: 4.55, z0: -2.2, z1: 1.2 }; // 武器置き（右の壁ぎわ、台の方を向く）
 // カメラの位置と注視点
 const VIEWS = {
+  intro: { p: [0, 1.75, -15.5], t: [0, 1.55, -4] }, // 入口の外から
+  mapTop: { p: [0, 4.55, 1.9], t: [0, 0.9, -0.15], fov: 44 }, // 台をほぼ真上から（地図を大きく）
+  pieces: { p: [-2.2, 3.4, 3.2], t: [0.2, 0.9, -0.3], fov: 44 },
   table: { p: [0, 4.35, 5.8], t: [0, 0.6, -0.7], fov: 46 },
   general: { p: [0.85, 1.75, 5.2], t: [0, 1.2, 2.15] },
   rack: { p: [1.7, 2.0, 3.2], t: [4.5, 1.3, -0.7] },
@@ -26,7 +40,7 @@ export function createCouncil(canvas, api) {
   { const pm = new THREE.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; sc.environmentIntensity = 0.6; }
   const cam = new THREE.PerspectiveCamera(38, 1, 0.05, 80);
   const MAT = armorMaterial(); MAT.envMapIntensity = 0.5;
-  const C = { r, sc, cam, mode: 'table', camP: new THREE.Vector3(...VIEWS.table.p), camT: new THREE.Vector3(...VIEWS.table.t), gens: new Map(), t: 0, run: false, panelW: 0, mapId: null, lo: null, me: null };
+  const C = { r, sc, cam, mode: 'table', camP: new THREE.Vector3(...VIEWS.intro.p), camT: new THREE.Vector3(...VIEWS.intro.t), fl: 0, fr: 0, gens: new Map(), t: 0, run: false, panelW: 0, mapId: null, lo: null, me: null };
 
   // ---------- 天幕 ----------
   const stripe = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 64; const x = c.getContext('2d');
@@ -87,7 +101,7 @@ export function createCouncil(canvas, api) {
   function addGen(key, team, lo, slot, me, walkIn) {
     const s = SLOTS[slot], start = walkIn ? DOOR : s;
     const e = { id: team + 1, x: start.x, y: 0, z: start.z, face: walkIn ? 0 : s.face, spd: 0, phase: 0, anim: 0, animDur: 1, wpn: lo.wpn, swing: WEAPON_SWING[lo.wpn] || 'diag', alive: true, shieldKind: (WEAPONS[lo.wpn] || {}).shield ? (ARMORS[lo.self] || ARMORS.gothic).shield : null, mounted: false, scale: 1.05, headP: 0 };
-    const G = { key, team, lo: { ...lo }, slot, me, e, rig: makeRig(team, lo), path: walkIn ? [INSIDE, s] : [], leaving: false, label: tag(`${TEAM_NAME[team]}軍${me ? '（あなた）' : ''}`, TEAM_CSS[team]) };
+    const G = { key, team, lo: { ...lo }, slot, me, e, rig: makeRig(team, lo), path: walkIn ? [INSIDE, ...route(INSIDE, s)] : [], leaving: false, label: tag(`${TEAM_NAME[team]}軍${me ? '（あなた）' : ''}`, TEAM_CSS[team]) };
     sc.add(G.label); C.gens.set(key, G); return G;
   }
   function removeGen(G) { G.rig.dispose(); sc.remove(G.label); C.gens.delete(G.key); }
@@ -127,14 +141,14 @@ export function createCouncil(canvas, api) {
       let G = C.gens.get(p.key);
       if (!G) G = addGen(p.key, p.team, p.lo, slot, p.me, !p.me || first);
       else { restyle(G, p.lo); if (G.team !== p.team) { G.team = p.team; sc.remove(G.label); G.label = tag(`${TEAM_NAME[p.team]}軍${p.me ? '（あなた）' : ''}`, TEAM_CSS[p.team]); sc.add(G.label); G.lo = {}; restyle(G, p.lo); }
-        if (G.slot !== slot && !G.leaving) { G.slot = slot; G.path = [SLOTS[slot]]; } } }
-    for (const G of C.gens.values()) if (!keep.has(G.key) && !G.leaving) { G.leaving = true; G.path = [INSIDE, DOOR]; }
+        if (G.slot !== slot && !G.leaving) { G.slot = slot; G.path = route(G.e, SLOTS[slot]); } } }
+    for (const G of C.gens.values()) if (!keep.has(G.key) && !G.leaving) { G.leaving = true; G.path = [...route(G.e, INSIDE), DOOR]; }
     first = false;
   };
   C.setLoadout = lo => { C.lo = { ...lo }; setGuards(ARMORS[lo.army] ? lo.army : 'milanese');
     for (const [id, g] of rackW) g.userData.on = id === lo.wpn; };
   C.focus = mode => { if (VIEWS[mode]) C.mode = mode; };
-  C.setPanel = w => { C.panelW = w; resize(); };
+  C.setFrame = (l, rr) => { C.fl = l; C.fr = rr; resize(); }; // 札が画面の左右を隠す幅（px）
 
   // ---------- クリックで武器を取る ----------
   const ray = new THREE.Raycaster(), mv = new THREE.Vector2();
@@ -165,14 +179,14 @@ export function createCouncil(canvas, api) {
     // 武器置き：選んだ武器を手前へ少し出して光らせる
     for (const [id, g] of rackW) { const on = g.userData.on; g.position.x += ((on ? RACK.x - 0.22 : RACK.x) - g.position.x) * Math.min(1, dt * 6); if (on) glow.position.set(g.position.x - 0.4, 1.4, g.position.z); }
     glow.intensity += ((C.mode === 'rack' ? 4 : 1.2) - glow.intensity) * Math.min(1, dt * 4);
-    const V = VIEWS[C.mode], k = Math.min(1, dt * 2.6); C.camP.lerp(_v.set(...V.p), k); C.camT.lerp(_v.set(...V.t), k);
-    const fv = V.fov || 38; if (Math.abs(cam.fov - fv) > 0.01) { cam.fov += (fv - cam.fov) * k; cam.updateProjectionMatrix(); }
+    const V = VIEWS[C.mode], k = Math.min(1, dt * (C.t < 3.5 ? 0.9 : 2.6)); /* はじめはゆっくり天幕に入る */ C.camP.lerp(_v.set(...V.p), k); C.camT.lerp(_v.set(...V.t), k);
+    const fv = V.fov || 38; if (Math.abs(cam.fov - fv) > 0.01) { cam.fov += (fv - cam.fov) * k; resize(); }
     cam.position.copy(C.camP); cam.lookAt(C.camT);
     r.render(sc, cam);
   }
   function resize() { const w = innerWidth, h = innerHeight; r.setSize(w, h, false); cam.aspect = w / h;
     // 右の設定パネルに隠れないよう、絵の中心を左へずらす
-    if (C.panelW > 0 && w > 900) cam.setViewOffset(w, h, C.panelW / 2, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix(); }
+    const off = (C.fr - C.fl) / 2; if (off && w > 900) cam.setViewOffset(w, h, off, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix(); }
   addEventListener('resize', resize); resize();
   let last = performance.now();
   function loop() { if (!C.run) return; requestAnimationFrame(loop); const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; frame(dt); }
