@@ -1177,26 +1177,68 @@ function initRender() {
   for (const s of squads) { const cv = document.createElement('canvas'); cv.width = 160; cv.height = 48;
     const tex = new THREE.CanvasTexture(cv); const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false, transparent: true }));
     sp.scale.set(0.085, 0.0255, 1); sp.renderOrder = 10; scene.add(sp); bannerList.push({ s, sp, cv, tex, key: '' }); }
-  // 帥旗：総大将のうしろに立つ大旗（軍の色に金の縁と「帥」の字）
+  // 帥旗：総大将が背負う大旗（燕尾の旗に金と黒の縁、光条を背にした「帥」の印、黒漆の竿に金具と穂先、吹き流しと房）
   genFlags.length = 0;
   if (COOP) for (let t = 0; t < NT; t++) { if (!isGen(t)) continue;
-    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 192; const c = cv.getContext('2d'), col = '#' + TEAM_CLOTH[t].toString(16).padStart(6, '0');
-    c.fillStyle = col; c.fillRect(0, 0, 256, 192); c.strokeStyle = '#d8b04a'; c.lineWidth = 14; c.strokeRect(7, 7, 242, 178);
-    c.fillStyle = '#e8c45a'; for (let k = 0; k < 9; k++) { c.beginPath(); c.moveTo(256, k * 21.3); c.lineTo(238, k * 21.3 + 10); c.lineTo(256, k * 21.3 + 21); c.fill(); }
-    c.fillStyle = '#f1d27a'; c.font = 'bold 140px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('帥', 120, 100);
-    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    const fm = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.8 });
-    fm.onBeforeCompile = sh => { sh.uniforms.uTime = windU; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
+    const hex = n => '#' + n.toString(16).padStart(6, '0'), col = new THREE.Color(TEAM_CLOTH[t]), c2 = hex(TEAM_CLOTH2[t]);
+    const gold = t === 3 ? '#f3dc8e' : '#d9ae48', goldL = '#f6dc8a', dark = '#17110b';
+    const W = 640, H = 460, NOTCH = 150;
+    const drawFlag = mirrorText => { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+      const shape = () => { c.beginPath(); c.moveTo(0, 0); c.lineTo(W, 0); c.lineTo(W - NOTCH, H / 2); c.lineTo(W, H); c.lineTo(0, H); c.closePath(); };
+      shape(); c.save(); c.clip();
+      const lg = c.createLinearGradient(0, 0, 0, H); lg.addColorStop(0, '#' + col.clone().offsetHSL(0, 0, 0.08).getHexString()); lg.addColorStop(1, '#' + col.clone().offsetHSL(0, 0, -0.08).getHexString()); c.fillStyle = lg; c.fillRect(0, 0, W, H);
+      const rg = c.createRadialGradient(W * 0.42, H / 2, 40, W * 0.42, H / 2, W * 0.7); rg.addColorStop(0, 'rgba(255,240,200,0.16)'); rg.addColorStop(1, 'rgba(0,0,0,0.35)'); c.fillStyle = rg; c.fillRect(0, 0, W, H);
+      // 尾へ流れる2本の帯
+      c.strokeStyle = c2; c.globalAlpha = 0.85; c.lineWidth = 16; for (const y of [H * 0.2, H * 0.8]) { c.beginPath(); c.moveTo(60, y); c.lineTo(W, y + (y < H / 2 ? 1 : -1) * 0); c.stroke(); } c.globalAlpha = 1;
+      c.strokeStyle = dark; c.lineWidth = 5; for (const y of [H * 0.2 - 11, H * 0.2 + 11, H * 0.8 - 11, H * 0.8 + 11]) { c.beginPath(); c.moveTo(60, y); c.lineTo(W, y); c.stroke(); }
+      // 縁（外から 別色・黒・金）
+      shape(); c.lineJoin = 'miter'; c.strokeStyle = c2; c.lineWidth = 64; c.stroke(); c.strokeStyle = dark; c.lineWidth = 48; c.stroke(); c.strokeStyle = gold; c.lineWidth = 36; c.stroke(); c.strokeStyle = goldL; c.lineWidth = 8; c.stroke();
+      // 竿を通す袖（黒地に金の帯）
+      c.fillStyle = dark; c.fillRect(0, 0, 48, H); c.fillStyle = gold; for (let y = 30; y < H - 20; y += 70) c.fillRect(4, y, 40, 12);
+      c.fillStyle = gold; c.fillRect(44, 0, 6, H);
+      // 印：光条・黒い円・金の二重輪・帥
+      const cx = W * 0.42, cy = H / 2, R = 128;
+      c.fillStyle = gold; for (let k = 0; k < 24; k++) { const a0 = k / 24 * Math.PI * 2, L = k % 2 ? R + 34 : R + 70, w = 0.07; c.beginPath(); c.moveTo(cx + Math.cos(a0 - w) * (R - 6), cy + Math.sin(a0 - w) * (R - 6)); c.lineTo(cx + Math.cos(a0) * L, cy + Math.sin(a0) * L); c.lineTo(cx + Math.cos(a0 + w) * (R - 6), cy + Math.sin(a0 + w) * (R - 6)); c.fill(); }
+      c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 18; c.fillStyle = dark; c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+      c.strokeStyle = gold; c.lineWidth = 12; c.beginPath(); c.arc(cx, cy, R - 10, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = c2; c.lineWidth = 3; c.beginPath(); c.arc(cx, cy, R - 24, 0, Math.PI * 2); c.stroke();
+      c.save(); c.translate(cx, cy + 6); if (mirrorText) c.scale(-1, 1);
+      c.font = 'bold 170px "Hiragino Mincho ProN","Yu Mincho","YuMincho",serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.lineWidth = 10; c.strokeStyle = '#000'; c.strokeText('帥', 0, 0);
+      const tg = c.createLinearGradient(0, -80, 0, 80); tg.addColorStop(0, '#fff1b8'); tg.addColorStop(0.5, goldL); tg.addColorStop(1, '#b8892c'); c.fillStyle = tg; c.fillText('帥', 0, 0); c.restore();
+      c.restore();
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex; };
+    const wave = (m, amp, len) => { m.onBeforeCompile = sh => { sh.uniforms.uTime = windU; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      transformed.z += sin(position.x * 2.2 - uTime * 3.2) * 0.22 * position.x / 2.6; transformed.y += sin(position.x * 1.7 - uTime * 2.6) * 0.06 * position.x;`); };
-    // 背中に背負う旗（腰の受け金具から竿を立て、上に旗）。胴の骨にくっついて動く
-    const g = new THREE.Group(), flag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.2, 14, 5).translate(0.8, 0, 0), fm); flag.position.y = 2.75; flag.rotation.y = Math.PI / 2 + 0.25; flag.castShadow = true;
-    const pm = new THREE.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 0.7 }), gm = new THREE.MeshStandardMaterial({ color: 0xd4a64c, metalness: 1, roughness: 0.3 });
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 3.45, 8).translate(0, 1.6, 0), pm); pole.castShadow = true;
-    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 8).translate(0, 3.42, 0), gm);
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.14, 8).translate(0, 0.02, 0), gm); // 腰の受け
-    const clip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.06).translate(0, 0.52, 0.02), new THREE.MeshStandardMaterial({ color: 0x2a1c12, roughness: 0.8 })); // 肩の高さの留め具
-    g.add(flag, pole, fin, cup, clip); g.matrixAutoUpdate = false; scene.add(g); genFlags.push({ t, g, flag }); }
+      float fx = position.x / ${len.toFixed(2)};
+      transformed.z += (sin(position.x * 2.4 - uTime * 3.4) * 0.8 + sin(position.x * 4.1 - uTime * 5.3 + position.y * 1.3) * 0.25) * ${amp.toFixed(3)} * fx;
+      transformed.y += sin(position.x * 1.7 - uTime * 2.6) * 0.05 * position.x - 0.06 * fx * fx;`); }; return m; };
+    const FW = 1.85, FH = 1.33;
+    const fgeo = new THREE.PlaneGeometry(FW, FH, 22, 8).translate(FW / 2, 0, 0);
+    const front = wave(new THREE.MeshStandardMaterial({ map: drawFlag(false), side: THREE.FrontSide, roughness: 0.75, alphaTest: 0.5 }), 0.24, FW);
+    const back = wave(new THREE.MeshStandardMaterial({ map: drawFlag(true), side: THREE.BackSide, roughness: 0.75, alphaTest: 0.5 }), 0.24, FW);
+    const g = new THREE.Group(), flag = new THREE.Group(); flag.add(new THREE.Mesh(fgeo, front), new THREE.Mesh(fgeo, back)); flag.children.forEach(m => m.castShadow = true);
+    flag.position.y = 2.82; flag.rotation.y = Math.PI / 2 + 0.25;
+    const lac = new THREE.MeshStandardMaterial({ color: 0x15100c, roughness: 0.3, metalness: 0.1 }), gm = new THREE.MeshStandardMaterial({ color: 0xd4a64c, metalness: 1, roughness: 0.28 }), st = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 1, roughness: 0.22 });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 3.72, 10).translate(0, 1.74, 0), lac); pole.castShadow = true;
+    const parts = [pole];
+    for (const y of [0.55, 1.1, 1.65, 2.08]) parts.push(new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.05, 10).translate(0, y, 0), gm)); // 金の輪
+    // 穂先：金の口金・玉・鍔・鋼の刃
+    parts.push(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.12, 10).translate(0, 3.6, 0), gm), new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8).translate(0, 3.7, 0), gm));
+    parts.push(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.025, 0.04).translate(0, 3.77, 0), gm));
+    for (const sx of [-1, 1]) parts.push(new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.07, 6).rotateZ(-sx * Math.PI / 2).translate(sx * 0.13, 3.77, 0), gm)); // 鍔の先
+    { const sh = new THREE.Shape(); sh.moveTo(-0.045, 0); sh.quadraticCurveTo(-0.075, 0.13, 0, 0.42); sh.quadraticCurveTo(0.075, 0.13, 0.045, 0); sh.closePath();
+      const bl = new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 1, curveSegments: 10 }).translate(0, 3.785, -0.006); parts.push(new THREE.Mesh(bl, st)); }
+    // 吹き流し（2本、軍の色と別色）と金の房
+    for (const [k, cc] of [[0, TEAM_CLOTH[t]], [1, TEAM_CLOTH2[t]]]) { const L = 1.5 - k * 0.2, rg = new THREE.PlaneGeometry(L, 0.09, 14, 1).translate(L / 2, 0, 0);
+      const pa = rg.attributes.position; for (let i = 0; i < pa.count; i++) pa.setY(i, pa.getY(i) * (1 - pa.getX(i) / L * 0.7)); // 先細り
+      const m = new THREE.Mesh(rg, wave(new THREE.MeshStandardMaterial({ color: cc, side: THREE.DoubleSide, roughness: 0.7 }), 0.32, L));
+      m.position.y = 3.56 - k * 0.05; m.rotation.set(0, Math.PI / 2 + 0.25 + (k ? 0.55 : -0.5), -0.06); /* 旗の上を、旗の面から左右に離して流す */ parts.push(m); }
+    for (const sx of [-1, 1]) { const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.5, 4).rotateZ(sx * 0.18).translate(sx * 0.045, 3.27, 0), gm);
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6).translate(sx * 0.09, 3.02, 0), gm), tas = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.2, 8).translate(sx * 0.09, 2.9, 0), gm); parts.push(cord, knot, tas); }
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.032, 0.16, 10).translate(0, 0.02, 0), gm); // 腰の受け
+    const clip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.07).translate(0, 0.52, 0.02), new THREE.MeshStandardMaterial({ color: 0x2a1c12, roughness: 0.8 })); // 肩の高さの留め具
+    g.add(flag, ...parts, cup, clip); g.matrixAutoUpdate = false; scene.add(g); genFlags.push({ t, g, flag }); }
   { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(0.55, 'rgba(0,0,0,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64);
     const bg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); // 足もとの丸い影（影の届かない遠くの兵も地面に立って見えるように）
     blobIM = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), ents.length + 16); blobIM.frustumCulled = false; blobIM.count = 0; blobIM.renderOrder = 1; scene.add(blobIM); }
