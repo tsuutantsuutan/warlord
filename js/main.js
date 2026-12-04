@@ -136,7 +136,14 @@ function teamFrame(t) {
 function fw(t, lx, d) { const F = teamFrame(t); let x = F.bx + F.l[0] * lx + F.b[0] * d; const z = F.bz + F.l[1] * lx + F.b[1] * d; if (MAP === 'mountain') x += valleyX(z) - valleyX(F.bz); return [clamp(x, -WALL + 6, WALL - 6), clamp(z, -WALL + 6, WALL - 6)]; }
 function toFrame(t, x, z) { const F = teamFrame(t); let dx = x - F.bx; const dz = z - F.bz; if (MAP === 'mountain') dx -= valleyX(z) - valleyX(F.bz); return [dx * F.l[0] + dz * F.l[1], dx * F.b[0] + dz * F.b[1]]; }
 function zoneDims(t) { return MAP === 'mountain' ? { w: 26, d0: -6, d1: 85 } : { w: (t !== undefined && ZW[t]) || [0, 0, 125, 105, 88, 72][NT], d0: -8, d1: 72 }; }
-function clampDeploy(t, x, z) { const Z = zoneDims(t), [lx, d] = toFrame(t, x, z); return fw(t, clamp(lx, -Z.w, Z.w), clamp(d, Z.d0, Z.d1)); }
+// 布陣できる範囲：万軍などの大軍は広く（2軍・協力戦はマップの自陣側半分、3軍以上は1.5倍ほど）
+function deployDims(t) {
+  const Z = zoneDims(t); if (!BIG || MAP === 'mountain') return Z;
+  const R = teamFrame(t), dist = R.bx * R.b[0] + R.bz * R.b[1], /* 中央線までの距離 */ back = Math.max(Z.d1, WALL - dist - 8);
+  if (NT <= 2 || COOP) return { w: COOP && ZW[t] ? ZW[t] : WALL - 12, d0: -(dist - 6), d1: back };
+  return { w: Z.w * 1.5, d0: -55, d1: back };
+}
+function clampDeploy(t, x, z) { const Z = deployDims(t), [lx, d] = toFrame(t, x, z); return fw(t, clamp(lx, -Z.w, Z.w), clamp(d, Z.d0, Z.d1)); }
 
 // ===== 装備・編成（武具画面と編成画面で選ぶ） =====
 const LO_KEY = 'warlord-lo';
@@ -311,7 +318,7 @@ function autoLayout(list, Z) {
   return pos.map((p, i) => { const D = dim(list[i]); return [clamp(p[0], -W + Math.min(W, D.w / 2), W - Math.min(W, D.w / 2)), clamp(p[1], Z.d0, Z.d1)]; });
 }
 function spawnArmy(t, lo, ai) {
-  const comp = validComp(lo.comp) ? lo.comp : DEFAULT_COMP, Z = zoneDims(t), F = teamFrame(t), mul = armyMul(t);
+  const comp = validComp(lo.comp) ? lo.comp : DEFAULT_COMP, Z = BIG ? { ...zoneDims(t), w: deployDims(t).w } : zoneDims(t), F = teamFrame(t), mul = armyMul(t); // 大軍は横に広く並べて始める
   const list = []; comp.forEach((c, i) => { if (c && TYPES[c.t] && c.t !== 'hero') list.push({ type: c.t, esc: !!c.esc, num: (i + 1) % 10, n: Math.max(4, Math.round(TYPES[c.t].n * mul)), form: c.t === 'cav' ? 'wedge' : 'line' }); });
   const pos = autoLayout(list, Z), [hx, hz] = fw(t, 0, Z.d1 - 6);
   const hero = makeEnt(t, 'hero', hx, hz, null); hero.face = F.face; setHero(hero, t); heroes[t] = hero;
@@ -1453,7 +1460,7 @@ function drawMap() {
   ctx.drawImage(fogC, 0, 0);
   const poly = (pts, stroke, fill, dash) => { ctx.beginPath(); pts.forEach(([x, z], i) => { const [u, v] = toMap(x, z); i ? ctx.lineTo(u, v) : ctx.moveTo(u, v); }); ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.setLineDash(dash || []); ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]); } };
   // 各軍の陣地（布陣中は自分の陣地を明るく）
-  for (let t = 0; t < NT; t++) { const Z = zoneDims(t), pts = [[-Z.w, Z.d0], [Z.w, Z.d0], [Z.w, Z.d1], [-Z.w, Z.d1]].map(([l, d]) => fw(t, l, d));
+  for (let t = 0; t < NT; t++) { const Z = deployDims(t), pts = [[-Z.w, Z.d0], [Z.w, Z.d0], [Z.w, Z.d1], [-Z.w, Z.d1]].map(([l, d]) => fw(t, l, d));
     if (t === ME && phase === 'deploy') poly(pts, '#ffe080', 'rgba(255,224,128,.12)', [6, 4]); else poly(pts, elim[t] ? 'rgba(120,120,120,.4)' : TEAM_CSS[t] + '88', null, [3, 5]);
     const [u, v] = toMap(...fw(t, 0, Z.d1 * 0.5)); ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = elim[t] ? '#888' : TEAM_CSS[t]; ctx.fillText(`${TEAM_NAME[t]}軍${t === ME ? '（自陣）' : COOP && ally(t, ME) ? '（味方）' : ''}`, u, v); }
   if (zone) { const [u, v] = toMap(zone.x, zone.z); ctx.strokeStyle = zone.holder >= 0 ? TEAM_CSS[zone.holder] : '#ffe080'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(u, v, zone.r * S / 600, 0, 7); ctx.stroke(); }
