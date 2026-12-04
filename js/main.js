@@ -141,7 +141,7 @@ const LO_KEY = 'warlord-lo';
 const LO_DEF = { self: 'gothic', wpn: 'glaive', army: 'milanese', foe: 'auto', comp: DEFAULT_COMP, q: 'auto' };
 // 画質：pr=描画解像度の倍率, post=光のにじみ等, sh=影の細かさ, grass=草の本数。自動は重いと解像度→にじみの順に下げる
 // 細かい形で描く兵の上限（1軍あたり）と、遠くの兵を軽い人形にする距離（近くの兵の数に合わせて毎フレーム調整）
-const FULL_CAP = 1400; let LODR = 60, PMAT = null, LOD_HIST = new Int32Array(256), BIG = false, stepNo = 0; // BIG：兵が4000人を超える戦い（処理を間引く）
+const FULL_CAP = 1400; let LODR = 60, PMAT = null, LOD_HIST = new Int32Array(256), BIG = false, HUGE = false, LOADK = 1, stepNo = 0; // BIG：兵が4000人を超える戦い（処理を間引く）
 const QUAL = { high: { pr: 2, post: true, sh: 4096, soft: true, grass: 9000 }, mid: { pr: 1.25, post: true, sh: 2048, soft: true, grass: 6000 },
   low: { pr: 1, post: false, sh: 2048, soft: false, grass: 3500 }, auto: { pr: 1.5, post: true, sh: 2048, soft: true, grass: 6000 } };
 let QS = QUAL.auto, usePost = true, curPR = 1, GRASS_N = 6000;
@@ -322,7 +322,7 @@ function spawnArmy(t, lo, ai) {
 }
 // 1軍の人数の倍率。協力戦は陣営ごとに分け合い、敵側は「敵の兵力」倍
 // 全軍の合計が約1.1万人を超えないように縮める（万軍で協力戦×3倍などのとき）。倍率1 ≒ 1軍 約194人
-const MUL_MAX = 57, capMul = sum => Math.min(1, MUL_MAX / sum);
+const MUL_MAX = 120, capMul = sum => Math.min(1, MUL_MAX / sum);
 function armyMul(t) {
   if (!COOP) { const m = SIZE * (NT <= 2 ? 1 : 2.3 / NT); return m * capMul(m * NT); }
   const A = SIDE.slice(0, NT).filter(x => x === SIDE[0]).length, mine = SIZE * (A <= 1 ? 1 : 1.3), k = capMul(mine * (1 + ODDS)); // 味方陣営の合計
@@ -1351,14 +1351,14 @@ function render(dt) {
   updateViewmodel(dt); updateCamera(dt); FX.update(dt); SFX.update(dt, camera, player);
   if (phase === 'deploy' && running) { window._drT = (window._drT || 0) - dt; if (window._drT <= 0) { window._drT = 1.6; SFX.drum(); setTimeout(() => SFX.drum(), 400); } }
   const spMe = spotters(ME), cp = camera.position, cdir = new THREE.Vector3(); camera.getWorldDirection(cdir);
-  const all = spectate || elim[ME]; for (const e of ents) if (e.team !== ME) e.seen = e.alive && (all || ally(e.team, ME) || canSee(spMe, e));
+  const all = spectate || elim[ME]; for (const e of ents) if (e.team !== ME) { if (BIG && e.type !== 'hero' && e.seen !== undefined && (frameNo + e.id) & 3) { if (!e.alive) e.seen = false; continue; } e.seen = e.alive && (all || ally(e.team, ME) || canSee(spMe, e)); } // 大軍は見えるかどうかを4フレームに1回
   // 兵士
-  for (let t = 0; t < NT; t++) crowds[t].begin(); let nFull = 0;
+  for (let t = 0; t < NT; t++) crowds[t].begin(); let nFull = 0, LOD2 = 95;
   { // 細かく描く距離：近い順に数えて目安の人数に届く距離（毎フレーム、カメラが飛んでもすぐ合う）
     const tgt = (QS === QUAL.high ? 700 : QS === QUAL.low ? 260 : 450) * (BIG ? 1 : 2), hist = LOD_HIST; hist.fill(0);
     for (const e of ents) { if (e.type === 'hero' || e.gone) continue; const d = Math.hypot(e.x - cp.x, e.z - cp.z); hist[d < 255 ? d | 0 : 255]++; }
-    let acc = 0, r = 255; for (let b = 0; b < 256; b++) { acc += hist[b]; if (acc > tgt) { r = b; break; } } LODR = Math.max(12, r); }
-  const LOD2 = Math.max(95, LODR * 1.8);
+    let acc = 0, r = 255, r2 = 255, t2 = tgt + (HUGE ? 1500 : 2500); for (let b = 0; b < 256; b++) { acc += hist[b]; if (acc > tgt && r === 255) r = b; if (acc > t2) { r2 = b; break; } } LODR = Math.max(12, r); LOD2 = Math.max(LODR + 8, r2); }
+  // LOD2：影を落とす人形はここまで（近い順に数えて約2500人、2万人のときは1500人）
   for (const e of ents) {
     if (e.type === 'hero') continue; const C = crowds[e.team], dead = !e.alive;
     if (dead) { if (e.deadT < 0.55 && e.deadT + dt >= 0.55 && e.shown !== false && Math.hypot(e.x - cp.x, e.z - cp.z) < 70) FX.dust(e.x, e.y, e.z, e.mounted || e.h ? 1.5 : 1.1); e.deadT += dt; }
@@ -1630,7 +1630,7 @@ function packSnap() {
     const fl = (e.alive ? 1 : 0) | (e.anim > 0.05 ? 2 : 0) | (e.blocking ? 8 : 0) | (e.mounted ? 16 : 0) | (e.gone ? 32 : 0) | (e.rout ? 64 : 0), hb = Math.round(clamp(e.hp / e.T.hp, 0, 1) * 255);
     const moved = Math.abs(e.x - e._sx) > 0.03 || Math.abs(e.z - e._sz) > 0.03;
     let inc = (seq + i) % 24 === 0 || e.type === 'hero' || e._sfl !== fl || e._shp !== hb || (e._sfb !== fb && !moved);
-    if (!inc && moved) inc = !BIG || ((seq + i) & 1) === 0; // 大軍：動いている兵は2回に1回（ゲストは速度で先読みする）
+    if (!inc && moved) inc = !BIG || (seq + i) % (HUGE ? 3 : 2) === 0; // 大軍：動いている兵は2回に1回（ゲストは速度で先読みする）
     if (!inc && !moved && e._smov) inc = true; // 止まった直後は一度送る
     if (!inc) continue; e._smov = moved;
     dv.setUint8(mo + (i >> 3), dv.getUint8(mo + (i >> 3)) | (1 << (i & 7)));
@@ -1657,7 +1657,7 @@ function recvSnap(p) {
   const n = u16(); if (n !== ents.length) { console.warn('ents mismatch', n, ents.length); return; }
   const now = performance.now();
   const mo = o; o += (n + 7) >> 3;
-  for (let i = 0; i < n; i++) { const e = ents[i]; if (!(dv.getUint8(mo + (i >> 3)) & (1 << (i & 7)))) { if (!(deploying && e.team === ME) && e !== player && (!BIG || seq - (e.nseq || 0) >= 2)) { e.vx = e.vz = 0; } continue; } // 送られてこない兵は止まっている（大軍は2回に1回なので1回分は先読みを続ける）
+  for (let i = 0; i < n; i++) { const e = ents[i]; if (!(dv.getUint8(mo + (i >> 3)) & (1 << (i & 7)))) { if (!(deploying && e.team === ME) && e !== player && (!BIG || seq - (e.nseq || 0) >= (HUGE ? 3 : 2))) { e.vx = e.vz = 0; } continue; } // 送られてこない兵は止まっている（大軍は2回に1回なので1回分は先読みを続ける）
     const x = i16() / Q, z = i16() / Q, f = dv.getInt8(o++) / 250 * Math.PI * 2, fl = u8(), hpb = u8();
     if (e === player) { e.alive = !!(fl & 1); continue; }
     if (deploying && e.team === ME) continue; // 布陣中の自軍は手元の配置を使う
@@ -1769,7 +1769,9 @@ function step(dt) {
   gameT += dt; stepNo++; const _p0 = performance.now(); buildGrid(); const _p1 = performance.now();
   for (const s of squads) s.update(dt); foeGaps(); const _p2 = performance.now();
   for (const e of ents) { if (!e.alive) continue; if (e.type === 'hero' && !e.squad) { if (e !== player) { e.anim = Math.max(0, e.anim - dt); e.cd -= dt; if (e.hitAt > 0) { e.hitAt -= dt; if (e.hitAt <= 0 && !e.W.bow) heroAttack(e); } advanceWalk(e, dt); const hh = horses[e.team]; if (hh) advanceHorse(hh, dt); } continue; }
-    e.anim = Math.max(0, e.anim - dt); soldierAI(e, dt);
+    let edt = dt; // 大軍：敵から遠く、カメラからも遠い部隊の兵は数フレームに1回まとめて動かす
+    if (LOADK > 1 && e.squad && !e.target && e.squad.mode !== 'flee' && (e.x - camera.position.x) ** 2 + (e.z - camera.position.z) ** 2 > 3600) { if ((stepNo + e.id) % LOADK) continue; edt = dt * LOADK; }
+    e.anim = Math.max(0, e.anim - edt); soldierAI(e, edt);
     if (e.mounted && e.spd > 8 && frameNo % 6 === e.id % 6 && Math.hypot(e.x - camera.position.x, e.z - camera.position.z) < 100) FX.dust(e.x, e.y + 0.2, e.z); }
   const _p3 = performance.now(); updatePlayer(dt);
   for (const h of heroes) if (h.alive && !h.squad && gameT - h.lastHurt > 5 && h.hp < h.T.hp) h.hp = Math.min(h.T.hp, h.hp + 10 * dt);
@@ -1815,8 +1817,11 @@ function startGame(cfg) {
   for (let t = 0; t < NT; t++) { const lo = los[t] || (t === 0 ? LO : cpuLoadout()); los[t] = lo; teamArmor[t] = lo.army; heroArmor[t] = lo.self; heroWpn[t] = CMDGEN ? 'baton' : WEAPONS[lo.wpn] ? lo.wpn : 'glaive'; elim[t] = false; }
   zone = MAPS[MAP].zone ? { ...MAPS[MAP].zone, holder: -1 } : null; buildHQ();
   if (MAP === 'mountain' && SIZE > 6) { SIZE = 6; log('山岳の谷は狭いので、規模は総力戦までにした', '#fa8'); }
-  BIG = [...Array(NT).keys()].reduce((a, t) => a + armyMul(t), 0) * 190 > 4000; // 兵が4000人を超える戦い
+  { const est = [...Array(NT).keys()].reduce((a, t) => a + armyMul(t), 0) * 190; BIG = est > 4000; HUGE = est > 14000; LOADK = HUGE ? 3 : BIG ? 2 : 1; } // 兵が4000人／1.4万人を超える戦い
   for (let t = 0; t < NT; t++) { const isHuman = t < players.length && !(los[t] && los[t].cpu); if (isHuman) human.add(t); else aiTeams.add(t); spawnArmy(t, los[t], !isHuman); }
+  // 大軍：壁の外へはみ出した部隊は内側へ寄せる
+  if (BIG) for (const s of squads) { let ox = 0, oz = 0; for (const m of s.members) { const ex = Math.abs(m.x) - (WALL - 4), ez = Math.abs(m.z) - (WALL - 4); if (ex > Math.abs(ox)) ox = ex * Math.sign(m.x); if (ez > Math.abs(oz)) oz = ez * Math.sign(m.z); }
+    if (ox || oz) { s.ax -= ox + Math.sign(ox) * 2; s.az -= oz + Math.sign(oz) * 2; s.tx = s.ax; s.tz = s.az; s.snap(); } }
   player = heroes[ME]; yaw = teamFrame(ME).a;
   phase = 'deploy'; deployT = DEPLOY_T;
   initRender(); initInput();
