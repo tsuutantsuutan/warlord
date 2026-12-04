@@ -167,7 +167,8 @@ const LO_DEF = { self: 'gothic', wpn: 'glaive', army: 'milanese', foe: 'auto', c
 // 細かい形で描く兵の上限（1軍あたり）と、遠くの兵を軽い人形にする距離（近くの兵の数に合わせて毎フレーム調整）
 const FULL_CAP = 1400; let LODR = 60, PMAT = null, LOD_HIST = new Int32Array(256), BIG = false, HUGE = false, LOADK = 1, stepNo = 0; // BIG：兵が4000人を超える戦い（処理を間引く）
 const QUAL = { high: { pr: 2, post: true, sh: 4096, soft: true, grass: 9000 }, mid: { pr: 1.25, post: true, sh: 2048, soft: true, grass: 6000 },
-  low: { pr: 1, post: false, sh: 2048, soft: false, grass: 3500 }, auto: { pr: 1.5, post: true, sh: 2048, soft: true, grass: 6000 } };
+  low: { pr: 1, post: false, sh: 2048, soft: false, grass: 3500, lite: true },
+  potato: { pr: 0.55, post: false, sh: 0, soft: false, grass: 0, lite: true, potato: true }, /* 最低：影・草・雲・土煙なし、解像度も下げる、遠くの兵は描かない */ auto: { pr: 1.5, post: true, sh: 2048, soft: true, grass: 6000 } };
 let QS = QUAL.auto, usePost = true, curPR = 1, GRASS_N = 6000;
 const PERF = { acc: 0, n: 0, t: 0, fps: 0 };
 let LO = { ...LO_DEF };
@@ -829,7 +830,7 @@ function updateHUD(dt) {
   $('hint').innerHTML = `<b>F</b> 照準へ移動 <b>C</b> 突撃 <b>H</b> 待機 <b>X</b> 撤退 <b>R</b> 集結 <b>G</b> 護衛 <b>T</b> 構え${isGen(ME) && NT > 2 ? ' <b>B</b> 全軍方針' : ''}<br><b>Tab</b> 地図 <b>1-0</b> 部隊 <b>@</b> 全部隊 <b>V</b> 視点 <b>E</b> ${player.mounted ? '下馬' : '乗馬'}<br><b>Q</b>＋数字 陣形（横隊・一列・縦隊・方陣・楔形・散開・盾壁）`;
   $('wpninfo').innerHTML = `${WEAPONS[player.wpn].name}　${ARMORS[heroArmor[ME]].name}${player.mounted ? `　<span style="color:#e8c77a">騎乗中 ${Math.round(Math.abs(h.spd) * 3.6)}km/h</span>` : near ? '　<span style="color:#e8c77a">E で乗馬</span>' : ''}`;
   $('lockmsg').style.display = (document.pointerLockElement || mapOpen || TEST || ended || $('end').style.display === 'flex') ? 'none' : 'block';
-  $('netinfo').textContent = (PERF.fps ? `${PERF.fps}fps 画質${{ auto: '自動', high: '高', mid: '中', low: '低' }[LO.q] || '自動'}${LO.q === 'auto' ? `(${Math.round(curPR * 100)}%${usePost ? '' : '・軽量'})` : ''}　` : '') + (NET.mode === 'solo' ? '' : `オンライン（${NET.mode === 'host' ? 'ホスト' : 'ゲスト'}・${NET.via}）部屋 ${NET.room}　${NET.ping ? `遅延 約${NET.ping}ms` : ''}`);
+  $('netinfo').textContent = (PERF.fps ? `${PERF.fps}fps 画質${{ auto: '自動', high: '高', mid: '中', low: '低', potato: '最低' }[LO.q] || '自動'}${LO.q === 'auto' ? `(${Math.round(curPR * 100)}%${usePost ? '' : '・軽量'})` : ''}　` : '') + (NET.mode === 'solo' ? '' : `オンライン（${NET.mode === 'host' ? 'ホスト' : 'ゲスト'}・${NET.via}）部屋 ${NET.room}　${NET.ping ? `遅延 約${NET.ping}ms` : ''}`);
   const rb = $('readyBtn'); if (rb) { rb.style.display = phase === 'deploy' ? 'inline-block' : 'none'; rb.textContent = NET.mode === 'solo' ? `開戦（残り${Math.ceil(deployT)}秒）` : ready.has(ME) ? `準備完了（他の将を待っています ${Math.ceil(deployT)}秒）` : `準備完了（残り${Math.ceil(deployT)}秒）`; }
   const bl = [], cp = camera.position; let march = 0, far = 0; for (const s of squads) { const n = s.alive.length; if (!n) continue; if (s.engaged > 0.05) { bl.push({ x: s.cx, z: s.cz, n: s.engaged * n }); far += s.engaged * n; }
     if (s.moving && Math.hypot(s.cx - cp.x, s.cz - cp.z) < 70) march += n * (s.T.mounted ? 3 : 1) * (1 - Math.hypot(s.cx - cp.x, s.cz - cp.z) / 70); }
@@ -905,7 +906,7 @@ const FX = {
   },
   init() { this.d = this.make(1400, false, true); this.s = this.make(400, true); this.dc = { mesa: [0.72, 0.55, 0.4], snow: [0.93, 0.95, 0.98], forest: [0.5, 0.45, 0.35] }[MAP] || [0.62, 0.55, 0.42]; },
   // 土煙：k=強さ（0.3 足音〜1 馬〜1.5 倒れた人）。風下へ流れて広がり、ゆっくり消える
-  dust(x, y, z, k = 1) { const L = this.d.list; if (L.length >= this.d.n) L.splice(0, 8); const c = this.dc, v = 0.9 + Math.random() * 0.2;
+  dust(x, y, z, k = 1) { if (QS.potato) return; const L = this.d.list; if (L.length >= this.d.n) L.splice(0, 8); const c = this.dc, v = 0.9 + Math.random() * 0.2;
     L.push({ x: x + (Math.random() - 0.5) * 0.6, y: y + 0.1, z: z + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 1.4 * k + 0.35, vy: (0.25 + Math.random() * 0.5) * k, vz: (Math.random() - 0.5) * 1.4 * k + 0.15, drag: 1.4,
       life: 0, max: (2.2 + Math.random() * 2) * (0.6 + k * 0.4), size: 0.8 + k * 0.9, grow: 1.1 + k * 0.6, c: [c[0] * v, c[1] * v, c[2] * v], a: 0.3 + k * 0.2, seed: Math.random() }); },
   spark(x, y, z, n) { const L = this.s.list; for (let i = 0; i < n; i++) { if (L.length >= this.s.n) L.shift(); L.push({ x, y, z, vx: (Math.random() - 0.5) * 5, vy: Math.random() * 4, vz: (Math.random() - 0.5) * 5, life: 0, max: 0.2 + Math.random() * 0.25, size: 0.09, c: [1, 0.75, 0.35], a: 1, grav: 9 }); } },
@@ -1025,10 +1026,10 @@ function flagMaterial() {
 }
 
 function initRender() {
-  renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, preserveDrawingBuffer: TEST });
-  QS = QUAL[LO.q] || QUAL.auto; usePost = QS.post; GRASS_N = QS.grass; curPR = Math.min(devicePixelRatio, QS.pr); renderer.setPixelRatio(curPR); renderer.setSize(innerWidth, innerHeight);
+  QS = QUAL[LO.q] || QUAL.auto;
+  renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: !QS.potato, preserveDrawingBuffer: TEST, powerPreference: 'high-performance' }); usePost = QS.post; GRASS_N = QS.grass; curPR = Math.min(devicePixelRatio, QS.pr); renderer.setPixelRatio(curPR); renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.62;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = QS.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.enabled = QS.sh > 0; renderer.shadowMap.type = QS.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   scene = new THREE.Scene(); const fogC0 = new THREE.Color({ snow: 0xc9d2dc, mesa: 0xc8a888, forest: 0x9fb0b8 }[MAP] || 0xa9bcd0); scene.fog = new THREE.Fog(fogC0, MAP === 'forest' ? 80 : MAP === 'snow' ? 90 : 120, MAP === 'snow' ? 520 : 640);
   camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.06, 2000); scene.add(camera);
   // ポストプロセス（光のにじみ・周辺減光・軽い粒状感）
@@ -1067,15 +1068,15 @@ function initRender() {
         float c = smoothstep(uCov, uCov + 0.28, n); float th = smoothstep(uCov, uCov + 0.5, fbm(uv + normalize(uSun.xz) * 0.08));
         float sd = clamp(dot(vD, uSun), 0.0, 1.0); vec3 col = mix(vec3(0.62, 0.66, 0.72), vec3(1.0, 0.98, 0.94), 1.0 - th * 0.7) + pow(sd, 8.0) * 0.35;
         gl_FragColor = vec4(col, c * smoothstep(0.0, 0.18, vD.y) * 0.9); }` });
-    const clouds = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), cm); clouds.renderOrder = -1; clouds.frustumCulled = false; scene.add(clouds); window._clouds = clouds; }
+    const clouds = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), cm); clouds.renderOrder = -1; clouds.frustumCulled = false; if (!QS.potato) scene.add(clouds); window._clouds = clouds; }
   const envScene = new THREE.Scene(); const sky2 = new Sky(); sky2.scale.setScalar(50); Object.keys(su).forEach(k => sky2.material.uniforms[k].value = su[k].value); envScene.add(sky2);
   envDressing(envScene);
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture;
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x5a5236, 0.6));
-  const dl = new THREE.DirectionalLight(0xffe9c8, 2.55); dl.position.copy(sun).multiplyScalar(150); dl.castShadow = true; dl.shadow.mapSize.set(QS.sh, QS.sh);
+  const dl = new THREE.DirectionalLight(0xffe9c8, 2.55); dl.position.copy(sun).multiplyScalar(150); dl.castShadow = QS.sh > 0; dl.shadow.mapSize.set(QS.sh || 512, QS.sh || 512);
   Object.assign(dl.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 10, far: 400 }); dl.shadow.bias = -0.0004; dl.shadow.normalBias = 0.03; scene.add(dl, dl.target); window._dl = dl;
   // 地形（マップごとの色）
-  const tg = new THREE.PlaneGeometry(640, 640, 256, 256); tg.rotateX(-Math.PI / 2);
+  const tg = new THREE.PlaneGeometry(640, 640, QS.potato ? 112 : 256, QS.potato ? 112 : 256); tg.rotateX(-Math.PI / 2);
   const pos = tg.attributes.position, col = [];
   for (let i = 0; i < pos.count; i++) pos.setY(i, H(pos.getX(i), pos.getZ(i)));
   tg.computeVertexNormals(); const nor = tg.attributes.normal;
@@ -1378,7 +1379,7 @@ function render(dt) {
   // 兵士
   for (let t = 0; t < NT; t++) crowds[t].begin(); let nFull = 0, LOD2 = 95;
   { // 細かく描く距離：近い順に数えて目安の人数に届く距離（毎フレーム、カメラが飛んでもすぐ合う）
-    const tgt = (QS === QUAL.high ? 700 : QS === QUAL.low ? 260 : 450) * (BIG ? 1 : 2), hist = LOD_HIST; hist.fill(0);
+    const tgt = (QS === QUAL.high ? 700 : QS.potato ? 110 : QS === QUAL.low ? 260 : 450) * (BIG ? 1 : 2), hist = LOD_HIST; hist.fill(0);
     for (const e of ents) { if (e.type === 'hero' || e.gone) continue; const d = Math.hypot(e.x - cp.x, e.z - cp.z); hist[d < 255 ? d | 0 : 255]++; }
     let acc = 0, r = 255, r2 = 255, t2 = tgt + (HUGE ? 1500 : 2500); for (let b = 0; b < 256; b++) { acc += hist[b]; if (acc > tgt && r === 255) r = b; if (acc > t2) { r2 = b; break; } } LODR = Math.max(12, r); LOD2 = Math.max(LODR + 8, r2); }
   // LOD2：影を落とす人形はここまで（近い順に数えて約2500人、2万人のときは1500人）
@@ -1387,8 +1388,9 @@ function render(dt) {
     if (dead) { if (e.deadT < 0.55 && e.deadT + dt >= 0.55 && e.shown !== false && Math.hypot(e.x - cp.x, e.z - cp.z) < 70) FX.dust(e.x, e.y, e.z, e.mounted || e.h ? 1.5 : 1.1); e.deadT += dt; }
     e.hitAge = (e.hitAge ?? 9) + dt; e.blockAge = (e.blockAge ?? 9) + dt;
     const vis = !e.gone && (e.team === ME || e.seen || (dead && Math.hypot(e.x - cp.x, e.z - cp.z) < 80));
-    if (!vis || (dead && QS === QUAL.low && e.deadT > 3)) { e.shown = false; continue; } // 画質「低」：倒れた兵は3秒で消す
+    if (!vis || (dead && QS.lite && e.deadT > 3)) { e.shown = false; continue; } // 画質「低」「最低」：倒れた兵は3秒で消す
     const dx = e.x - cp.x, dz = e.z - cp.z, d2 = dx * dx + dz * dz;
+    if (QS.potato && d2 > 210 * 210) { e.shown = false; continue; } /* 最低：遠くの兵は描かない */
     if (!dead && (e.spd || 0) > 2.5 && d2 < 90 * 90 && MAP !== 'snow' && Math.random() < (e.spd - 2) * dt * (e.mounted ? 0.9 : 0.12)) FX.dust(e.x, e.y, e.z, e.mounted ? 1 : 0.45); // 走る兵の足もとから土煙（見えている兵だけ）
     if (d2 > 35 * 35 && (dx * cdir.x + dz * cdir.z) < -0.45 * Math.sqrt(d2)) { e.shown = false; continue; } // 背後の遠い兵は描かない
     if (d2 > LODR * LODR || nFull >= FULL_CAP * 0.95) { if (e.h) { e.h.x = e.x; e.h.z = e.z; e.h.y = e.y; e.h.face = e.face; if (dead) e.h.alive = false; } C.proxy(e, dead, !!e.h && (e.mounted || dead), d2 > LOD2 * LOD2); e.shown = true; e.lodP = true; continue; } // 遠くは軽い人形
