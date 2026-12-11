@@ -76,7 +76,19 @@ const MAPS = {
 let MAP = 'hill', SIZE = 2, NT = 2, TEAM_A = [0, Math.PI];
 // 陣営：SIDE[t] が同じ軍どうしは味方（乱戦では全部ちがう）。協力戦では人間側と敵側の2陣営
 // 勝敗ルール RULE：'gen'=将が討たれるまで戦う／'loss'=兵の損害でも敗退。CMDGEN=将は指揮に専念（戦えない・足が遅い。馬には乗れる）
-let NIGHT = false; // 夜戦：見える距離がとても短い
+// ===== 昼と夜：試合の時間（gameT、オンラインではホストから届く）で自動で移り変わる =====
+// 1日=300秒：昼140 → 夕暮れ30 → 夜100 → 夜明け30。試合は昼の途中から始まる
+const DAY = { day: 140, dusk: 30, night: 100, dawn: 30, all: 300, start: 20 };
+let NK = 0, NIGHT = false, TODP = 0; // NK=夜の深さ(0昼〜1夜)、TODP=1日の中の時刻(秒)、NIGHT=暗くて敵が見えない
+let todOfs = 0, todPrev = '';
+function setTod() {
+  const p = TODP = (gameT + DAY.start + todOfs) % DAY.all, a = DAY.day, b = a + DAY.dusk, c = b + DAY.night;
+  NK = p < a ? 0 : p < b ? smooth(a, b, p) : p < c ? 1 : 1 - smooth(c, DAY.all, p); NIGHT = NK > 0.5;
+  const ph = p < a ? '昼' : p < b ? '夕' : p < c ? '夜' : '朝';
+  if (todPrev && ph !== todPrev && running && phase === 'battle') log(...{ 夕: ['日が傾いてきた。もうすぐ夜になる', '#fb8'], 夜: ['夜になった。すぐ近くの敵しか見えず、矢も遠くへは狙えない。不意打ちに気をつけろ', '#9cf'], 朝: ['東の空が白んできた。もうすぐ夜が明ける', '#fda'], 昼: ['夜が明けた。また遠くまで見渡せる', '#fe9'] }[ph]);
+  todPrev = ph;
+}
+const todLabel = () => { const p = TODP, b = DAY.day + DAY.dusk, c = b + DAY.night; return p < b ? `<span style="color:${p < DAY.day ? '#fe9' : '#fb8'}">${p < DAY.day ? '昼' : '夕暮れ'}</span>（夜まで ${Math.ceil(b - p)}秒）` : p < c ? `<span style="color:#9cf">夜</span>（夜明けまで ${Math.ceil(c - p)}秒）` : '<span style="color:#fda">夜明け</span>'; };
 let RULE = 'gen', CMDGEN = false, startN = [];
 const LOSS_K = 0.2; // 兵の残りが2割を切ったら敗退（8割の損害）
 let SIDE = [0, 1, 2, 3, 4], COOP = false, ODDS = 1, TEAM_OFF = [], ZW = [];
@@ -519,7 +531,7 @@ function soldierAI(e, dt) {
   if (e.think <= 0) {
     e.think = 0.25 + Math.random() * 0.2;
     let r = S.mode === 'charge' ? 30 : S.mode === 'move' ? 3.5 : 12;
-    if (T.shoot && !S.moving) r = T.shoot * (NIGHT ? 0.45 : 1); // 夜は遠くを狙えない
+    if (T.shoot && !S.moving) r = T.shoot * (1 - 0.55 * NK); // 夜は遠くを狙えない
     e.target = (e.type === 'hero' && e.W && e.W.cmd) || (S.foeGap ?? 0) > r + 2 ? null : nearestEnemy(e, r); // 指揮に専念する将は斬り合わない
   }
   let gx = e.sx, gz = e.sz, faceMove = true; const t = e.target;
@@ -574,16 +586,13 @@ function updateMsgs(dt) {
 
 // ===== 索敵 =====
 function spotters(team) {
-  const sp = []; if (NIGHT) { // 夜：隊のすぐ近くと将の近くだけが見える
-    for (const s of squads) if (ally(s.team, team) && s.alive.length && s.mode !== 'rout') sp.push([s.cx, s.cz, 99, 17 + Math.min(30, Math.sqrt(s.alive.length) * s.T.sp * 0.8)]);
-    for (let t = 0; t < NT; t++) { const h = heroes[t]; if (ally(t, team) && h && h.alive) sp.push([h.x, h.z, 99, 26]); }
-    if (zone && zone.holder >= 0 && ally(zone.holder, team)) sp.push([zone.x, zone.z, 99, 40]);
-    return sp; } for (const s of squads) if (ally(s.team, team) && s.alive.length && s.mode !== 'rout') sp.push([s.cx, s.cz, H(s.cx, s.cz), 60]);
-  for (let t = 0; t < NT; t++) { const h = heroes[t]; if (ally(t, team) && h && h.alive) sp.push([h.x, h.z, h.y + (h.mounted ? 1 : 0), 90]); }
-  if (zone && zone.holder >= 0 && ally(zone.holder, team)) sp.push([zone.x, zone.z, H(zone.x, zone.z) + 6, 120]); // 丘を押さえると遠くまで見渡せる
+  const sp = [], d = 1 - NK, mix = (day, night) => day * d + night * NK; // 夜が深いほど、隊のすぐ近くと将の近くだけが見える
+  for (const s of squads) if (ally(s.team, team) && s.alive.length && s.mode !== 'rout') sp.push([s.cx, s.cz, H(s.cx, s.cz), mix(60, 17 + Math.min(30, Math.sqrt(s.alive.length) * s.T.sp * 0.8))]);
+  for (let t = 0; t < NT; t++) { const h = heroes[t]; if (ally(t, team) && h && h.alive) sp.push([h.x, h.z, h.y + (h.mounted ? 1 : 0), mix(90, 26)]); }
+  if (zone && zone.holder >= 0 && ally(zone.holder, team)) sp.push([zone.x, zone.z, H(zone.x, zone.z) + 6, mix(120, 40)]); // 丘を押さえると遠くまで見渡せる
   return sp;
 }
-function canSee(sp, e) { const ey = e.y ?? H(e.x, e.z), fk = forestAt(e.x, e.z) ? (NIGHT ? 0.7 : 0.45) : MAP === 'marsh' && !NIGHT ? 0.8 : 1; for (const [x, z, y, r] of sp) { const R = (r + (NIGHT ? 0 : clamp((y - ey) * 3, 0, 60))) * fk, dx = e.x - x, dz = e.z - z; if (dx * dx + dz * dz < R * R) return true; } return false; }
+function canSee(sp, e) { const ey = e.y ?? H(e.x, e.z), fk = forestAt(e.x, e.z) ? 0.45 + 0.25 * NK : MAP === 'marsh' ? 0.8 + 0.2 * NK : 1, up = 1 - NK; for (const [x, z, y, r] of sp) { const R = (r + clamp((y - ey) * 3, 0, 60) * up) * fk, dx = e.x - x, dz = e.z - z; if (dx * dx + dz * dz < R * R) return true; } return false; }
 
 // ===== CPU指揮官 =====
 // 見つけた敵は少しの間おぼえておく。隊どうしで狙いを合わせ、兵種の相性・向き・その場の兵力差を見て動く
@@ -652,7 +661,7 @@ function aiThink(team) {
       else if (near && nd < 24) o = charge(near);
       else o = { ...at(s.home.lx * 1.15, s.home.d + 12), mode: 'move' };
     } else if (s.type === 'archer') {
-      const R = TYPES.archer.shoot * (NIGHT ? 0.45 : 1);
+      const R = TYPES.archer.shoot * (1 - 0.55 * NK);
       if (near && nd < R * 0.92) o = { x: s.ax, z: s.az, mode: 'hold', face: Math.atan2(near.x - s.cx, near.z - s.cz), form: 'line' };
       else o = { ...hp, mode: 'move' };
     } else if (s === reserve) { const weak = line.find(q => q !== s && q.engaged > 0.2 && q.mor < 50 && Math.hypot(q.cx - s.cx, q.cz - s.cz) < 90), q = weak ? groups.reduce((b, k) => { const d = Math.hypot(k.x - weak.cx, k.z - weak.cz); return d < b[0] ? [d, k] : b; }, [40, null])[1] : null;
@@ -922,7 +931,7 @@ function updateHUD(dt) {
   else if (zone) { const hd = zone.holder ?? -1; o = `${RULE === 'loss' ? '敵兵を削れ（残り2割で総崩れ）' : '敵将を討て'} ／ ${MAPS[MAP].zone ? (MAPS[MAP].zn || (MAP === 'mesa' ? '中央台地' : '丘')) : ''}：${hd >= 0 ? `<span style="color:${TEAM_CSS[hd]}">${COOP ? (ally(hd, ME) ? '味方' : '敵') : TEAM_NAME[hd] + '軍'}が確保</span>` : '争奪中'}`; }
   else o = COOP ? `協力戦　敵の総大将<span style="color:#ffd040">★</span>を討てば敵全軍が崩れる（味方の★が討たれたら負け）${ODDS > 1 ? `　敵は${ODDS}倍` : ''}${NET.mode !== 'guest' ? `　全軍方針：${STANCE_JP[STANCE[SIDE[ME]]] || '攻めよ'}` : ''}` : RULE === 'loss' ? `${NT > 2 ? '乱戦　' : ''}敵の兵を8割削るか敵将を討てば勝ち（軍名の横の％が兵の残り）` : NT > 2 ? '乱戦　最後まで将が生き残った軍の勝ち' : '敵将を討ち取れ（敵軍の真ん中にいる）';
   const al = ents.filter(e => ally(e.team, ME) && e.alive).length, seen = ents.filter(e => !ally(e.team, ME) && e.alive && e.seen).length;
-  $('obj').innerHTML = `${o}<br>${armies}　｜　味方 ${al}　見えている敵 ${seen}${spectate ? '　<span style="color:#9cf">観戦中（WASD・Space/C で移動）</span>' : ''}`;
+  $('obj').innerHTML = `${o}<br>${armies}　｜　味方 ${al}　見えている敵 ${seen}　｜　${todLabel()}${spectate ? '　<span style="color:#9cf">観戦中（WASD・Space/C で移動）</span>' : ''}`;
   const h = horses[ME], near = h && !player.mounted && Math.hypot(player.x - h.x, player.z - h.z) < 3.5;
   $('hint').innerHTML = `<b>F</b> 照準へ移動 <b>C</b> 突撃 <b>H</b> 待機 <b>X</b> 撤退 <b>R</b> 集結 <b>G</b> 護衛 <b>T</b> 構え${isGen(ME) && NT > 2 ? ' <b>B</b> 全軍方針' : ''}<br><b>Tab</b> 地図 <b>1-0</b> 部隊 <b>@</b> 全部隊 <b>V</b> 視点 <b>E</b> ${player.mounted ? '下馬' : '乗馬'}<br><b>Q</b>＋数字 陣形（横隊・一列・縦隊・方陣・楔形・散開・盾壁）`;
   $('wpninfo').innerHTML = `${WEAPONS[player.wpn].name}　${ARMORS[heroArmor[ME]].name}${player.mounted ? `　<span style="color:#e8c77a">騎乗中 ${Math.round(Math.abs(h.spd) * 3.6)}km/h</span>` : near ? '　<span style="color:#e8c77a">E で乗馬</span>' : ''}`;
@@ -1001,7 +1010,7 @@ const FX = {
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 2; scene.add(pts);
     return { g, pts, n, list: [], pos, sz, al, col, sd };
   },
-  init() { this.d = this.make(1400, false, true); this.s = this.make(400, true); this.dc = { mesa: [0.72, 0.55, 0.4], snow: [0.93, 0.95, 0.98], forest: [0.5, 0.45, 0.35] }[MAP] || [0.62, 0.55, 0.42]; if (NIGHT) this.dc = this.dc.map(v => v * 0.1); },
+  init() { this.d = this.make(1400, false, true); this.s = this.make(400, true); this.dc = { mesa: [0.72, 0.55, 0.4], snow: [0.93, 0.95, 0.98], forest: [0.5, 0.45, 0.35] }[MAP] || [0.62, 0.55, 0.42]; this.dc0 = this.dc; },
   // 土煙：k=強さ（0.3 足音〜1 馬〜1.5 倒れた人）。風下へ流れて広がり、ゆっくり消える
   dust(x, y, z, k = 1) { if (QS.potato) return; const L = this.d.list; if (L.length >= this.d.n) L.splice(0, 8); const c = this.dc, v = 0.9 + Math.random() * 0.2;
     L.push({ x: x + (Math.random() - 0.5) * 0.6, y: y + 0.1, z: z + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 1.4 * k + 0.35, vy: (0.25 + Math.random() * 0.5) * k, vz: (Math.random() - 0.5) * 1.4 * k + 0.15, drag: 1.4,
@@ -1130,19 +1139,39 @@ function buildRuins() {
     if (W.r) { cy.push([W.x, g - 1.5, W.z, W.r, W.h + 1.5]); for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; if (rr() < 0.35) continue; block(W.x + Math.sin(a) * (W.r - 0.35), W.z + Math.cos(a) * (W.r - 0.35), a, 0.95, 0.9 + rr() * 0.9, 0.7, g + W.h + 0.3); } }
     else { const n = Math.round(W.hl * 2 / 1.1), w = W.hl * 2 / n; for (let i = 0; i < n; i++) { const s = -W.hl + (i + 0.5) * w, x = W.x + W.tx * s, z = W.z + W.tz * s, end = Math.abs(s) > W.hl - 1.6, h = W.h * (end ? 0.55 + rr() * 0.3 : 0.8 + rr() * 0.3) + (i % 2 ? 0.45 : 0), y0 = H(x, z) - 1; block(x, z, W.a, w + 0.02, h + 1, 1.7, y0 + (h + 1) / 2); } }
     for (let i = 0; i < 9; i++) { const a = rr() * 6.3, d = (W.r || W.hl) * (0.6 + rr() * 0.9); rb.push([W.x + Math.sin(a) * d, W.z + Math.cos(a) * d, 0.25 + rr() * 0.5]); } }
-  const M = new THREE.Matrix4(), Qr = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), base = NIGHT ? [0.42, 0.42, 0.45] : [0.5, 0.47, 0.42];
+  const M = new THREE.Matrix4(), Qr = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), base = [0.5, 0.47, 0.42];
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, bx.length); bx.forEach(([x, y, z, a, w, h, d, t], i) => { M.compose(new THREE.Vector3(x, y, z), Qr.setFromAxisAngle(Y, a), new THREE.Vector3(w, h, d)); im.setMatrixAt(i, M); im.setColorAt(i, C.setRGB(base[0] * t, base[1] * t, base[2] * t)); });
   const ic = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.06, 1, 20), mat, cy.length); cy.forEach(([x, y, z, r, h], i) => { M.compose(new THREE.Vector3(x, y + h / 2, z), Qr.identity(), new THREE.Vector3(r, h, r)); ic.setMatrixAt(i, M); ic.setColorAt(i, C.setRGB(...base)); });
   const ir = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), mat, rb.length); rb.forEach(([x, z, s], i) => { M.compose(new THREE.Vector3(x, H(x, z) + s * 0.2, z), Qr.setFromAxisAngle(Y, x), new THREE.Vector3(s * 1.2, s * 0.8, s)); ir.setMatrixAt(i, M); ir.setColorAt(i, C.setRGB(...base)); });
   for (const o of [im, ic, ir]) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; scene.add(o); }
 }
+// 時刻に合わせて、太陽と月・空・霧・光・映り込みを変える
+const moonDir = new THREE.Vector3(0, 1, 0), todV = { leaf: { value: 0.38 }, lit: new THREE.Vector3(0, 1, 0), env: -1, frame: 0, fog: null, near: 120, far: 640, dome: null, hemi: null };
+const TC = { sunLow: new THREE.Color(0xff7a38), sunHi: new THREE.Color(0xffe9c8), moon: new THREE.Color(0x8fa8e0), fogN: new THREE.Color(0x060a14), fogG: new THREE.Color(0xd08a5c), skyD: new THREE.Color(0xcfe0ff), skyN: new THREE.Color(0x5a78b8), gD: new THREE.Color(0x5a5236), gN: new THREE.Color(0x10141c) };
+function applyTod() {
+  const A = DAY.all, set = DAY.day + DAY.dusk / 2, rise = A - DAY.dawn / 2, len = A - rise + set, u = ((TODP - rise + A) % A) / len; // u: 0=日の出 1=日の入り
+  const el = u <= 1 ? Math.sin(Math.PI * u) * 44 : -Math.sin(Math.PI * (u - 1) * len / (A - len)) * 40, rad = Math.PI / 180;
+  sun.setFromSphericalCoords(1, (90 - el) * rad, (u <= 1 ? 100 + u * 100 : 200) * rad + (u > 1 && TODP > set + DAY.night * 0.6 ? -100 * rad : 0));
+  skyObj.material.uniforms.sunPosition.value.copy(sun);
+  const dayI = 2.55 * smooth(-1, 16, el), moonI = 0.32 * smooth(0.6, 1, NK), dl = window._dl, glow = smooth(22, 6, el) * (1 - NK * 0.8) * (el > -12 ? 1 : 0);
+  if (dayI > moonI) { todV.lit.setFromSphericalCoords(1, (90 - Math.max(el, 9)) * rad, (100 + Math.min(1, Math.max(0, u)) * 100) * rad); if (u > 1 && TODP > set + DAY.night * 0.6) todV.lit.setFromSphericalCoords(1, 81 * rad, 100 * rad); dl.intensity = dayI; dl.color.copy(TC.sunLow).lerp(TC.sunHi, smooth(4, 24, el)); }
+  else { todV.lit.copy(moonDir); dl.intensity = moonI; dl.color.copy(TC.moon); }
+  todV.hemi.intensity = 0.6 - 0.18 * NK; todV.hemi.color.copy(TC.skyD).lerp(TC.skyN, NK); todV.hemi.groundColor.copy(TC.gD).lerp(TC.gN, NK);
+  const f = scene.fog; f.color.copy(todV.fog).lerp(TC.fogG, glow * 0.45).lerp(TC.fogN, NK); f.near = todV.near + (6 - todV.near) * NK; f.far = todV.far + (105 - todV.far) * NK;
+  renderer.toneMappingExposure = 0.62 + 0.08 * NK; todV.leaf.value = 0.38 - 0.36 * NK;
+  todV.dome.visible = NK > 0; todV.dome.material.uniforms.uK.value = smooth(0.2, 0.95, NK); skyObj.visible = NK < 1;
+  const cu = window._clouds.material.uniforms; cu.uK.value = NK; cu.uGlow.value = glow; window._clouds.visible = NK < 1;
+  FX.dc = FX.dc0.map(v => v * (1 - 0.9 * NK));
+  // 空の映り込みの強さ：移り変わる間だけこまめに、あとはときどき全材質へ反映
+  const E = 0.035 + 0.965 * Math.pow(1 - NK, 1.7); if (E !== todV.env ? todV.frame++ % 4 === 0 || NK === 0 || NK === 1 : todV.frame++ % 90 === 0) { todV.env = E; scene.traverse(o => { const ms = o.material; if (!ms) return; for (const m of Array.isArray(ms) ? ms : [ms]) if (m.envMapIntensity !== undefined) { if (m.userData.eb === undefined) m.userData.eb = m.envMapIntensity; m.envMapIntensity = m.userData.eb * E; } }); }
+}
 function initRender() {
   QS = QUAL[LO.q] || QUAL.auto;
   renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: !QS.potato, preserveDrawingBuffer: TEST, powerPreference: 'high-performance' }); usePost = QS.post; GRASS_N = QS.grass; curPR = Math.min(devicePixelRatio, QS.pr); renderer.setPixelRatio(curPR); renderer.setSize(innerWidth, innerHeight);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = NIGHT ? 0.7 : 0.62;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.62;
   renderer.shadowMap.enabled = QS.sh > 0; renderer.shadowMap.type = QS.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   scene = new THREE.Scene(); const fogC0 = new THREE.Color({ snow: 0xc9d2dc, mesa: 0xc8a888, forest: 0x9fb0b8 }[MAP] || 0xa9bcd0); scene.fog = new THREE.Fog(fogC0, MAP === 'forest' ? 80 : MAP === 'snow' ? 90 : 120, MAP === 'snow' ? 520 : MAP === 'marsh' ? 330 : 640); if (MAP === 'marsh') scene.fog.near = 45;
-  if (NIGHT) { fogC0.set(0x060a14); scene.fog = new THREE.Fog(fogC0, 6, 105); }
+  todV.fog = fogC0.clone(); todV.near = scene.fog.near; todV.far = scene.fog.far; todV.env = -1;
   camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.06, 2000); scene.add(camera);
   // ポストプロセス（光のにじみ・周辺減光・軽い粒状感）
   if (!TEST && (QS.post || LO.q === 'auto')) {
@@ -1171,26 +1200,26 @@ function initRender() {
   // 空と太陽
   skyObj = new Sky(); skyObj.scale.setScalar(1500); const su = skyObj.material.uniforms;
   su.turbidity.value = MAP === 'mesa' ? 7 : MAP === 'snow' ? 9 : 3.5; su.rayleigh.value = MAP === 'snow' ? 1.2 : 2.2; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.85;
-  sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(58), THREE.MathUtils.degToRad(150)); su.sunPosition.value.copy(sun); if (!NIGHT) scene.add(skyObj);
-  else { // 夜空：濃紺の空・星・月
-    const nm = new THREE.ShaderMaterial({ depthWrite: false, fog: false, side: THREE.BackSide, uniforms: { uSun: { value: sun } }, vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }',
-      fragmentShader: `uniform vec3 uSun; varying vec3 vD; float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+  sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(58), THREE.MathUtils.degToRad(150)); su.sunPosition.value.copy(sun); scene.add(skyObj); moonDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(200));
+  { // 夜空：濃紺の空・星・月
+    const nm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.BackSide, uniforms: { uSun: { value: moonDir }, uK: { value: 0 } }, vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }',
+      fragmentShader: `uniform vec3 uSun; uniform float uK; varying vec3 vD; float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
         void main(){ vec3 d = normalize(vD); vec3 c = mix(vec3(0.0035, 0.006, 0.013), vec3(0.006, 0.012, 0.034), smoothstep(0.0, 0.6, d.y)); vec3 q = d * 130.0, f = fract(q) - 0.5; float s = h(floor(q)); c += vec3(0.8, 0.88, 1.0) * step(0.992, s) * smoothstep(0.3, 0.0, length(f)) * smoothstep(0.02, 0.3, d.y) * (0.15 + 0.6 * fract(s * 913.0));
-          float m = dot(d, normalize(uSun)); c += vec3(0.95, 0.97, 1.0) * smoothstep(0.9994, 0.9996, m) * 1.1 + vec3(0.10, 0.13, 0.2) * pow(max(m, 0.0), 300.0); gl_FragColor = vec4(c, 1.0); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }` });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), nm); dome.renderOrder = -2; dome.frustumCulled = false; scene.add(dome); }
+          float m = dot(d, normalize(uSun)); c += vec3(0.95, 0.97, 1.0) * smoothstep(0.9994, 0.9996, m) * 1.1 + vec3(0.10, 0.13, 0.2) * pow(max(m, 0.0), 300.0); gl_FragColor = vec4(c, uK); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }` });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), nm); dome.renderOrder = -2; dome.frustumCulled = false; scene.add(dome); todV.dome = dome; }
   // 雲：空のドームにゆっくり流れる雲（太陽側の縁が明るい）
-  { const cm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.BackSide, uniforms: { uTime: windU, uSun: { value: sun }, uCov: { value: MAP === 'snow' ? 0.62 : MAP === 'mesa' ? 0.3 : 0.46 } },
+  { const cm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.BackSide, uniforms: { uTime: windU, uSun: { value: sun }, uK: { value: 0 }, uGlow: { value: 0 }, uCov: { value: MAP === 'snow' ? 0.62 : MAP === 'mesa' ? 0.3 : 0.46 } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }',
-      fragmentShader: 'uniform float uTime; uniform vec3 uSun; uniform float uCov; varying vec3 vD;' + GLSL_NOISE + ` void main(){ if (vD.y < 0.0) discard;
+      fragmentShader: 'uniform float uTime; uniform vec3 uSun; uniform float uCov, uK, uGlow; varying vec3 vD;' + GLSL_NOISE + ` void main(){ if (vD.y < 0.0) discard;
         vec2 uv = vD.xz / (vD.y + 0.12) * 1.6 + vec2(uTime * 0.006, uTime * 0.002); float n = fbm(uv) * 0.65 + fbm(uv * 3.1 + 5.0) * 0.35;
         float c = smoothstep(uCov, uCov + 0.28, n); float th = smoothstep(uCov, uCov + 0.5, fbm(uv + normalize(uSun.xz) * 0.08));
         float sd = clamp(dot(vD, uSun), 0.0, 1.0); vec3 col = mix(vec3(0.62, 0.66, 0.72), vec3(1.0, 0.98, 0.94), 1.0 - th * 0.7) + pow(sd, 8.0) * 0.35;
-        gl_FragColor = vec4(col, c * smoothstep(0.0, 0.18, vD.y) * 0.9); }` });
-    const clouds = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), cm); clouds.renderOrder = -1; clouds.frustumCulled = false; if (!QS.potato && !NIGHT) scene.add(clouds); window._clouds = clouds; }
-  const envScene = new THREE.Scene(); const sky2 = new Sky(); sky2.scale.setScalar(50); Object.keys(su).forEach(k => sky2.material.uniforms[k].value = su[k].value); if (NIGHT) envScene.add(new THREE.Mesh(new THREE.SphereGeometry(40, 16, 8), new THREE.MeshBasicMaterial({ color: 0x141c30, side: THREE.BackSide }))); else { envScene.add(sky2); envDressing(envScene); }
+        col = mix(col, col * vec3(1.0, 0.56, 0.36), uGlow) * mix(1.0, 0.05, uK); gl_FragColor = vec4(col, c * smoothstep(0.0, 0.18, vD.y) * 0.9 * (1.0 - uK * 0.75)); }` });
+    const clouds = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), cm); clouds.renderOrder = -1; clouds.frustumCulled = false; if (!QS.potato) scene.add(clouds); window._clouds = clouds; }
+  const envScene = new THREE.Scene(); const sky2 = new Sky(); sky2.scale.setScalar(50); Object.keys(su).forEach(k => sky2.material.uniforms[k].value = su[k].value); envScene.add(sky2); envDressing(envScene);
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture;
-  scene.add(NIGHT ? new THREE.HemisphereLight(0x5a78b8, 0x10141c, 0.42) : new THREE.HemisphereLight(0xcfe0ff, 0x5a5236, 0.6));
-  const dl = new THREE.DirectionalLight(NIGHT ? 0x8fa8e0 : 0xffe9c8, NIGHT ? 0.32 : 2.55); if (NIGHT) { const tl = new THREE.PointLight(0xff9a48, 16, 20, 1.7); scene.add(tl); window._torch = tl; } // 夜：手もとのたいまつの灯り
+  todV.hemi = new THREE.HemisphereLight(0xcfe0ff, 0x5a5236, 0.6); scene.add(todV.hemi);
+  const dl = new THREE.DirectionalLight(0xffe9c8, 2.55); { const tl = new THREE.PointLight(0xff9a48, 16, 20, 1.7); scene.add(tl); window._torch = tl; } // 夜：手もとのたいまつの灯り
   dl.position.copy(sun).multiplyScalar(150); dl.castShadow = QS.sh > 0; dl.shadow.mapSize.set(QS.sh || 512, QS.sh || 512);
   Object.assign(dl.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 10, far: 400 }); dl.shadow.bias = -0.0004; dl.shadow.normalBias = 0.03; scene.add(dl, dl.target); window._dl = dl;
   // 地形（マップごとの色）
@@ -1224,7 +1253,7 @@ function initRender() {
     for (const zz of [-8, 0, 8]) { const pier = new THREE.Mesh(new THREE.BoxGeometry(6.6, 3.2, 2), stone); pier.position.set(0, -1.8, zz); bridge.add(pier); }
     bridge.position.set(BRIDGE_X, 0.55, bz); bridge.traverse(o => { o.castShadow = o.receiveShadow = true; }); scene.add(bridge);
   }
-  if (MAP === 'marsh') { const wg = new THREE.PlaneGeometry(640, 640); wg.rotateX(-Math.PI / 2); const water = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: NIGHT ? 0x10181a : 0x37463a, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.86, envMapIntensity: 0.9 })); water.position.y = WATER_Y; water.receiveShadow = true; scene.add(water); }
+  if (MAP === 'marsh') { const wg = new THREE.PlaneGeometry(640, 640); wg.rotateX(-Math.PI / 2); const water = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0x37463a, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.86, envMapIntensity: 0.9 })); water.position.y = WATER_Y; water.receiveShadow = true; scene.add(water); }
   if (MAP === 'ruins') buildRuins();
   if (MAP === 'snow') { const ice = new THREE.Mesh(new THREE.CircleGeometry(50, 64), new THREE.MeshStandardMaterial({ color: 0xc4dbe6, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.88, envMapIntensity: 1.3 })); ice.rotation.x = -Math.PI / 2; ice.position.y = -1.15; ice.receiveShadow = true; scene.add(ice); }
   // 草（カメラの近くだけ、風で揺れる）
@@ -1260,7 +1289,7 @@ function initRender() {
   const TV = 3; // 木の形は3通りを使い回す
   const mkIM = (geo, mat, list) => { if (!list.length) return null; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach(([x, z, s], i) => { MW.compose(_p.set(x, H(x, z) - 0.2, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), x * 7.1), _s.set(s * (0.92 + ((x * 3.7) % 0.16 + 0.16) % 0.16), s * (0.9 + ((z * 5.3) % 0.25 + 0.25) % 0.25), s)); im.setMatrixAt(i, MW); }); im.castShadow = true; im.receiveShadow = true; scene.add(im); return im; };
   const treeMat = windMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), 0.018, false, sh => { // 葉は光が透けるので下側も真っ黒にしない
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * ' + (NIGHT ? '0.02' : '0.38') + ';'); });
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * uLeaf;').replace('void main() {', 'uniform float uLeaf;\nvoid main() {'); sh.uniforms.uLeaf = todV.leaf; });
   for (let v = 0; v < TV; v++) { const pick = l => l.filter((t, i) => i % TV === v);
     mkIM(buildConifer(v, MAP === 'snow'), treeMat, pick(conif));
     mkIM(buildBroadleaf(v, MAP), treeMat, MAP === 'mesa' ? pick(decid).map(t => [t[0], t[1], t[2] * 0.6]) : pick(decid)); }
@@ -1300,7 +1329,7 @@ function initRender() {
     const im = new THREE.InstancedMesh(g, flagMaterial(), squads.length); im.frustumCulled = false; im.castShadow = true; for (let i = 0; i < squads.length; i++) im.setMatrixAt(i, ZERO); scene.add(im); flagIM[t] = im; }
   for (const s of squads) { const cv = document.createElement('canvas'); cv.width = 160; cv.height = 48;
     const tex = new THREE.CanvasTexture(cv); const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false, transparent: true }));
-    sp.scale.set(0.085, 0.0255, 1); sp.renderOrder = 10; scene.add(sp); bannerList.push({ s, sp, cv, tex, key: '' }); if (NIGHT) { const tg = window._tgTex || (window._tgTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,230,160,1)'); g.addColorStop(0.2, 'rgba(255,150,50,.7)'); g.addColorStop(1, 'rgba(255,90,10,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })()); const b = bannerList[bannerList.length - 1]; b.torch = new THREE.Sprite(new THREE.SpriteMaterial({ map: tg, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); b.torch.scale.setScalar(1.1); scene.add(b.torch); } }
+    sp.scale.set(0.085, 0.0255, 1); sp.renderOrder = 10; scene.add(sp); bannerList.push({ s, sp, cv, tex, key: '' }); { const tg = window._tgTex || (window._tgTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,230,160,1)'); g.addColorStop(0.2, 'rgba(255,150,50,.7)'); g.addColorStop(1, 'rgba(255,90,10,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })()); const b = bannerList[bannerList.length - 1]; b.torch = new THREE.Sprite(new THREE.SpriteMaterial({ map: tg, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); b.torch.scale.setScalar(1.1); scene.add(b.torch); } }
   // 帥旗：総大将が背負う大旗（燕尾の旗に金と黒の縁、光条を背にした「帥」の印、黒漆の竿に金具と穂先、吹き流しと房）
   genFlags.length = 0;
   if (COOP) for (let t = 0; t < NT; t++) { if (!isGen(t)) continue;
@@ -1603,7 +1632,7 @@ function render(dt) {
   for (const bn of bannerList) { const s = bn.s, n = s.alive.length, im = flagIM[s.team];
     const bearer = s.alive.find(m => m.type !== 'hero');
     const show = n && bearer && (s.team === ME || bearer.seen); bn.sp.visible = !!show && (!NIGHT || ally(s.team, ME)); // 夜は敵の部隊札を出さない
-    if (bn.torch) bn.torch.visible = !!show && ally(s.team, ME);
+    if (bn.torch) bn.torch.visible = NK > 0.3 && !!show && ally(s.team, ME);
     if (!show) { im.setMatrixAt(s.idx, ZERO); poleIM.setMatrixAt(s.idx, ZERO); continue; }
     const by = bearer.y + (bearer.mounted ? 1.0 : 0), side = 0.3; const bx = bearer.x + Math.cos(bearer.face) * -side, bz = bearer.z - Math.sin(bearer.face) * -side;
     MW.makeTranslation(bx, by, bz); poleIM.setMatrixAt(s.idx, MW);
@@ -1626,9 +1655,9 @@ function render(dt) {
       if (ny > 1.1 || y > 50 || (zone && Math.hypot(x - zone.x, z - zone.z) < 3) || (MAP === 'river' && Math.abs(z - riverZ(x)) < 15) || (MAP === 'marsh' && y < WATER_Y + 0.1) || (WM && wallTop(x, z)) || (MAP === 'snow' && (Math.hypot(x, z) < 50 || i % 5))) continue;
       q.setFromAxisAngle(_s.set(0, 1, 0), x * 3.7 + z * 1.3); MW.compose(_p.set(x, y - 0.03, z), q, _s.setScalar(0.8 + ((x * 13.1 + z * 7.7) % 1 + 1) % 1 * 0.6)); grassIM.setMatrixAt(k++, MW); }
     grassIM.count = k; grassIM.instanceMatrix.needsUpdate = true; }
-  if (window._torch) { const p = player.alive ? player : { x: cp.x, y: cp.y - 2, z: cp.z }; window._torch.position.set(p.x + Math.sin(player.face) * 0.8, p.y + (player.mounted ? 3.1 : 2.2), p.z + Math.cos(player.face) * 0.8); window._torch.intensity = 15 + Math.sin(windU.value * 11) * 1.2 + Math.sin(windU.value * 17.3) * 0.8; }
+  if (window._torch) { const p = player.alive ? player : { x: cp.x, y: cp.y - 2, z: cp.z }; window._torch.position.set(p.x + Math.sin(player.face) * 0.8, p.y + (player.mounted ? 3.1 : 2.2), p.z + Math.cos(player.face) * 0.8); window._torch.intensity = NK <= 0 ? 0 : smooth(0.2, 0.8, NK) * (15 + Math.sin(windU.value * 11) * 1.2 + Math.sin(windU.value * 17.3) * 0.8); }
   // 影はプレイヤーの周りだけ
-  const dl = window._dl; if (player.alive) dl.target.position.set(player.x, player.y, player.z); else dl.target.position.set(cp.x, H(cp.x, cp.z), cp.z); dl.position.copy(sun).multiplyScalar(150).add(dl.target.position);
+  const dl = window._dl; if (player.alive) dl.target.position.set(player.x, player.y, player.z); else dl.target.position.set(cp.x, H(cp.x, cp.z), cp.z); setTod(); applyTod(); dl.position.copy(todV.lit).multiplyScalar(150).add(dl.target.position);
   aimRing.visible = selected.size > 0 && !mapOpen && player.alive && !thirdPerson;
   if (aimRing.visible) { const a = aimPoint(); aimRing.position.set(a.x, H(a.x, a.z) + 0.4, a.z); }
   if (zone) { zone.flagMat.color.set(zone.holder >= 0 ? TEAM_CLOTH[zone.holder] : 0xdddddd); zone.flag.rotation.y = Math.sin(gameT * 0.3) * 0.4 + 0.6; }
@@ -1967,7 +1996,7 @@ function beginBattleLocal() {
 // ===== メインループ =====
 function step(dt) {
   if (phase === 'deploy') { deployTick(dt, false); buildGrid(); updatePlayer(dt); for (let t = 0; t < NT; t++) { const h = heroes[t]; if (h !== player && !h.squad) { advanceWalk(h, dt); if (horses[t]) advanceHorse(horses[t], dt); } } return; }
-  gameT += dt; stepNo++; const _p0 = performance.now(); buildGrid(); const _p1 = performance.now();
+  gameT += dt; setTod(); stepNo++; const _p0 = performance.now(); buildGrid(); const _p1 = performance.now();
   for (const s of squads) s.update(dt); foeGaps(); const _p2 = performance.now();
   for (const e of ents) { if (!e.alive) continue; if (e.type === 'hero' && !e.squad) { if (e !== player) { e.anim = Math.max(0, e.anim - dt); e.cd -= dt; if (e.hitAt > 0) { e.hitAt -= dt; if (e.hitAt <= 0 && !e.W.bow) heroAttack(e); } advanceWalk(e, dt); const hh = horses[e.team]; if (hh) advanceHorse(hh, dt); } continue; }
     let edt = dt; // 大軍：敵から遠く、カメラからも遠い部隊の兵は数フレームに1回まとめて動かす
@@ -2010,7 +2039,7 @@ function startGame(cfg) {
   NET.players = players; players.forEach((id, t) => NET.teamOf.set(id, t));
   TEAM_A = [...Array(NT).keys()].map(t => t * Math.PI * 2 / NT); SIDE = [...Array(NT).keys()]; TEAM_OFF = []; ZW = [];
   COOP = !!cfg.coop; ODDS = COOP ? clamp(+cfg.odds || 1, 1, 3) : 1;
-  RULE = cfg.rule === 'loss' ? 'loss' : 'gen'; CMDGEN = !!cfg.cmd; startN = []; NIGHT = !!cfg.night; aiMem.length = 0;
+  RULE = cfg.rule === 'loss' ? 'loss' : 'gen'; CMDGEN = !!cfg.cmd; startN = []; todOfs = cfg.tod || 0; todPrev = ''; gameT = 0; setTod(); aiMem.length = 0;
   if (COOP) { // 協力戦：味方の軍を北側に横並び、敵の軍を南側に横並び
     const A = clamp(cfg.allies | 0 || 1, 1, NT - 1);
     for (let t = 0; t < NT; t++) { const mine = t < A, k = mine ? A : NT - A, i = mine ? t : t - A, w = k === 1 ? 125 : (250 - 14 * (k - 1)) / k / 2;
@@ -2037,7 +2066,6 @@ function startGame(cfg) {
   log(`あなたは${TEAM_NAME[ME]}軍の将。いまは布陣の時間：Tab の地図で部隊をドラッグして配置、陣形と護衛を決めて ${cfg.mode === 'solo' ? 'Enter で開戦' : 'Enter で準備完了'}`, '#e8c77a');
   if (COOP) log(`総大将：味方は${TEAM_NAME[GEN[0]]}軍の将${GEN[0] === ME ? '（あなた）' : ''}、敵は${TEAM_NAME[GEN[SIDE[NT - 1]]]}軍の将（地図の★）。総大将が討たれた陣営は全軍が崩れる${GEN[0] === ME && NT > 2 ? '。B で味方CPUへの号令' : ''}`, '#ffd040');
   if (RULE === 'loss') log('勝敗：兵の8割以上を失った軍は総崩れで敗退（将が討たれても敗退）。援軍は来ない。上の軍名の横の％が兵の残り', '#fd8');
-  if (NIGHT) log('夜戦：すぐ近くの敵しか見えない。矢も遠くへは狙えない。不意打ちに気をつけろ', '#9cf');
   if (CMDGEN) log('将は指揮に専念：武器を持たず戦えない・打たれ弱い・歩くと足が遅い（馬には乗れる）。兵の動かし方で勝負', '#fd8');
   if (COOP) log(`協力戦：${SIDE.slice(0, NT).filter(x => x === 0).length}軍 対 ${SIDE.slice(0, NT).filter(x => x !== 0).length}軍${ODDS > 1 ? `　敵の兵力は${ODDS}倍。正面からでは勝てない。森の伏兵・側面や背後への突撃・敵将の首で崩せ` : ''}`, '#fd8');
   for (let t = 0; t < NT; t++) if (t !== ME) log(`${TEAM_NAME[t]}軍${COOP ? (ally(t, ME) ? '【味方】' : '【敵】') : ''}${aiTeams.has(t) ? '（CPU）' : ''}：${ARMORS[teamArmor[t]].name}　将：${ARMORS[heroArmor[t]].name}・${WEAPONS[heroWpn[t]].name}`, TEAM_CSS[t]);
@@ -2187,7 +2215,7 @@ function setupMenu() {
   $('maps').innerHTML = Object.entries(MAPS).map(([k, m], i) => `<div class="opt ${i === 0 ? 'on' : ''}" data-map="${k}">${m.name}</div>`).join('');
   $('qual').querySelectorAll('.opt').forEach(o => o.classList.toggle('on', o.dataset.q === (LO.q || 'auto')));
   $('qual').addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o) return; LO.q = o.dataset.q; saveLO(); $('qual').querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === o)); });
-  for (const g of ['maps', 'sizes', 'teams', 'kinds', 'allies', 'foes', 'odds', 'rules', 'roles', 'times']) $(g).addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o || o.classList.contains('dis')) return; $(g).querySelectorAll('.opt').forEach(x => x.classList.remove('on')); o.classList.add('on'); syncTeamOpts(); renderComp(); });
+  for (const g of ['maps', 'sizes', 'teams', 'kinds', 'allies', 'foes', 'odds', 'rules', 'roles']) $(g).addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o || o.classList.contains('dis')) return; $(g).querySelectorAll('.opt').forEach(x => x.classList.remove('on')); o.classList.add('on'); syncTeamOpts(); renderComp(); });
   $('modes').addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) setMode(o.dataset.mode); });
   $('tabs').addEventListener('click', e => { const o = e.target.closest('.tab'); if (o) showTab(o.dataset.p); });
   // 武具：選ぶ欄にカーソルを合わせると、天幕の中のその場所が映る（鎧＝あなたの将、武器＝武器置き、自軍の兵＝入口の衛兵）
@@ -2308,7 +2336,7 @@ const PSE = {
 };
 function onGo() {
   const map = document.querySelector('#maps .on').dataset.map, size = SIZE_SEL(), coop = COOP_SEL(), allies = SELV('allies', 'n', 1), odds = SELV('odds', 'x', 1);
-  const nt = coop ? allies + SELV('foes', 'n', 1) : NT_SEL(), cc = { ...(coop ? { coop: 1, allies, odds } : {}), rule: document.querySelector('#rules .on')?.dataset.r || 'gen', cmd: SELV('roles', 'c', 0), night: SELV('times', 'n', 0) };
+  const nt = coop ? allies + SELV('foes', 'n', 1) : NT_SEL(), cc = { ...(coop ? { coop: 1, allies, odds } : {}), rule: document.querySelector('#rules .on')?.dataset.r || 'gen', cmd: SELV('roles', 'c', 0) };
   const mode = document.querySelector('#modes .on').dataset.mode;
   if (mode === 'solo') return startGame({ map, size, nt, mode: 'solo', ...cc });
   if (!NET.isHost) return;
@@ -2332,7 +2360,7 @@ function setMode(m) {
 setupMenu();
 if (TEST && params.get('kind')) document.querySelector(`#kinds [data-k=${params.get('kind')}]`)?.click();
 if (params.get('room')) { setMode('online'); $('room').value = params.get('room'); joinRoom(); }
-else if (TEST && params.get('map')) { if (params.get('lo')) Object.assign(LO, JSON.parse(params.get('lo'))); startGame({ map: params.get('map'), size: +(params.get('size') || 2), nt: +(params.get('nt') || 2), mode: 'solo', rule: params.get('rule') || 'gen', cmd: +(params.get('cmd') || 0), night: +(params.get('night') || 0), coop: params.has('coop'), allies: +params.get('coop') || 1, odds: +(params.get('odds') || 1) }); }
+else if (TEST && params.get('map')) { if (params.get('lo')) Object.assign(LO, JSON.parse(params.get('lo'))); startGame({ map: params.get('map'), size: +(params.get('size') || 2), nt: +(params.get('nt') || 2), mode: 'solo', rule: params.get('rule') || 'gen', cmd: +(params.get('cmd') || 0), tod: params.get('night') ? 150 : +(params.get('tod') || 0), coop: params.has('coop'), allies: +params.get('coop') || 1, odds: +(params.get('odds') || 1) }); }
 else if (TEST && params.get('armory')) showTab('armory');
 else if (TEST && params.get('tab')) showTab(params.get('tab'));
 window.WARLORD = { PSE, get PV() { return PV; }, get COUNCIL() { return COUNCIL; }, renderArmory, rebuildPreview, pvFrame, LO };
