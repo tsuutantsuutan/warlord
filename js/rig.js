@@ -44,6 +44,15 @@ export const SWINGS = {
     keys: [[0.34, { shR: 0.15, elR: -1.8, lean: -0.08, lunge: -0.1, twist: -0.3, drop: 0.02 }],
       [0.5, { shR: -1.32, elR: -0.08, lean: 0.24, lunge: 0.4, twist: 0.22, drop: -0.06 }, 'snap'],
       [0.72, { shR: -1.1, elR: -0.3, lean: 0.15, lunge: 0.26 }]] },
+  dual: { dur: 0.34, hit: 0.46, twin: true,
+    idle: { shR: -0.5, elR: -1.2, wP: -0.9, wY: 0.1, shL: -0.5, elL: -1.2 }, ready: { shR: -0.85, elR: -1.25, wP: -0.6, wY: 0.1, shL: -0.85, elL: -1.25 },
+    keys: [[0.26, { shR: -2.5, elR: -0.85, wP: -2.2, wY: -0.5, twist: -0.5, drop: 0.02 }], [0.5, { shR: -0.7, elR: -0.15, wP: 0.6, wY: 0.8, twist: 0.55, lean: 0.2, lunge: 0.2, drop: -0.06, shL: -0.3 }, 'snap'], [0.75, { shR: -0.6, elR: -0.5, wP: 0.3, wY: 0.5, twist: 0.35, lean: 0.12, lunge: 0.12 }]] },
+  dualL: { dur: 0.34, hit: 0.46, twin: true,
+    idle: { shR: -0.5, elR: -1.2, wP: -0.9, wY: 0.1, shL: -0.5, elL: -1.2 }, ready: { shR: -0.85, elR: -1.25, wP: -0.6, wY: 0.1, shL: -0.85, elL: -1.25 },
+    keys: [[0.26, { shL: -2.5, elL: -0.85, rollL: 0.4, twist: 0.5, drop: 0.02 }], [0.5, { shL: -0.6, elL: -0.15, rollL: -0.35, twist: -0.55, lean: 0.2, lunge: 0.2, drop: -0.06 }, 'snap'], [0.75, { shL: -0.6, elL: -0.5, rollL: -0.15, twist: -0.35, lean: 0.12, lunge: 0.12 }]] },
+  stab: { dur: 0.28, hit: 0.48,
+    idle: { shR: -0.45, elR: -1.5, wP: -0.35, wY: 0.05 }, ready: { shR: -0.7, elR: -1.6, wP: -0.2, wY: 0.05 },
+    keys: [[0.28, { shR: 0.1, elR: -1.9, wP: -0.1, twist: -0.4 }], [0.5, { shR: -1.4, elR: -0.1, wP: 0, twist: 0.45, lean: 0.25, lunge: 0.34, drop: -0.06 }, 'snap'], [0.75, { shR: -1.0, elR: -0.6, lean: 0.12, lunge: 0.18 }]] },
   couch: { dur: 0.6, hit: 0.42,
     idle: { shR: -0.2, elR: -1.35, wP: -0.05, wY: 0.18 },
     ready: { shR: -0.25, elR: -1.3, wP: -0.02, wY: 0.16 },
@@ -57,7 +66,7 @@ export const SWINGS = {
       [0.67, { shL: -1.5, elL: -0.05, rollL: 0.12, shR: -1.2, elR: -1.9, rollR: -0.55, wP: -1.5, twist: 0.5 }, 'snap'],
       [0.85, { shL: -1.0, elL: -0.4, shR: -0.7, elR: -1.0, wP: -1.3, twist: 0.2 }]] },
 };
-export const WEAPON_SWING = { arming: 'diag', longsword: 'diag', glaive: 'sweep', poleaxe: 'over', mace: 'over', lance: 'couch', spear: 'thrust', bow: 'draw', baton: 'diag' };
+export const WEAPON_SWING = { arming: 'diag', longsword: 'diag', glaive: 'sweep', poleaxe: 'over', mace: 'over', lance: 'couch', spear: 'thrust', bow: 'draw', baton: 'diag', dual: 'dual', dagger: 'stab' };
 const KEYS = ['shR', 'elR', 'wP', 'wY', 'wR', 'twist', 'lean', 'lunge', 'drop', 'side', 'shL', 'elL', 'rollL', 'rollR', 'head'];
 
 const P0 = { lean: 0, twist: 0, side: 0, head: 0, headY: 0, drop: 0, lunge: 0, sway: 0, shR: 0, shL: 0, rollR: -0.14, rollL: 0.14, elR: 0, elL: 0,
@@ -158,7 +167,7 @@ export function poseParams(e, P, t = 0) {
   if (!ready) P.shR += wk;
   if (ready && !e.mounted) { P.drop -= 0.08; P.lean += 0.1 + (sw.ready.lean || 0); }
   if (e.shieldKind && !sw.two && !sw.bow) { P.shL = L(-0.2, -0.75, ready); P.elL = L(-0.75, -1.55, ready); P.twL = L(0, -1.35, ready); }
-  else if (!sw.two && !sw.bow) { P.shL = L(P.shL * 0.8 + 0.08, -0.4, ready); P.elL = L(-0.3, -0.9, ready); }
+  else if (!sw.two && !sw.bow && !sw.twin) { P.shL = L(P.shL * 0.8 + 0.08, -0.4, ready); P.elL = L(-0.3, -0.9, ready); }
   if (!dead) { P.wP += Math.sin(t * 1.1 + seed) * 0.025 * (1 - amt); P.wY += Math.sin(t * 0.8 + seed * 2) * 0.02 * (1 - amt); } // 剣先がわずかに揺れる
   if ((sw.two || GRIP_L[e.wpn]) && !dead) P.side -= 0.025; // 重い武器の反対へ少し傾く
   // ---- 攻撃：腰→肩→腕→武器の順に少しずつ遅れて動く ----
@@ -319,6 +328,7 @@ export function computePose(e, P, O, horse, t = 0) {
   else if (e.shieldKind === 'pavise' && !dead) { // 大楯：体の前に立てて構える（左手で支える）
     const fy = yaw - 0.1, bob = Math.sin((e.phase || 0) * 2) * 0.02 * Math.min(1, (e.spd || 0) / 3), fx = Math.sin(fy), fz = Math.cos(fy), lx = Math.cos(fy), lz = -Math.sin(fy);
     _q.setFromEuler(_e.set(-0.05, fy, 0, 'YXZ')); O.shd.compose(_c.set(e.x + (fx * 0.5 + lx * 0.12) * sc, e.y + 0.78 * sc + bob, e.z + (fz * 0.5 + lz * 0.12) * sc), _q, _s.set(sc, sc, sc)); }
+  else if (e.wpn === 'dual') { O.shd.copy(p.farm[1]); T(O.shd, 0, -0.355, 0); RX(O.shd, 0.45); } // 双剣の左手：拳に握る
   else { O.shd.copy(p.farm[1]); T(O.shd, 0.07, -0.15, -0.08); O.shd.multiply(SHIELD_BASIS); }
   // 右側のパーツは左用の形を鏡に映す
   for (const k of SIDED) p[k][0].multiply(MIRROR);

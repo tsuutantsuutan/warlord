@@ -568,8 +568,10 @@ export const WEAPONS = {
   poleaxe: { name: 'ポールアックス', desc: '斧・槌・突き刃を一本にした騎士の長柄武器。鎧ごと叩き割る（盾と鎧の守りを無視しやすい）。', dmg: 58, range: 3.4, cd: 1.0, maxHits: 2, cone: 0.5, swing: 'over', twoHand: true, pierce: true, block: 0.4 },
   mace: { name: 'フランジメイス', desc: '放射状の刃（フランジ）を持つ鋼の槌。板金鎧に強く、盾と一緒に使える。', dmg: 38, range: 2.6, cd: 0.62, maxHits: 2, cone: 0.4, swing: 'over', shield: true, pierce: true, block: 0.15 },
   arming: { name: '片手剣と盾', desc: '十字鍔の片手剣とヒーターシールド。速く振れて、盾でしっかり守れる。', dmg: 26, range: 2.7, cd: 0.42, maxHits: 3, cone: 0.35, swing: 'diag', shield: true, block: 0.12 },
-  bow: { name: '長弓', desc: 'イングランドの長弓（約1.8m）。左クリックで引き絞って放つ。矢は照準の先へ飛び、遠いほど山なりに落ちる。鎧を貫く鏃（ボドキン）。近づかれると防ぎにくい。', dmg: 34, range: 2.2, cd: 0.95, maxHits: 1, cone: 0.5, swing: 'draw', bow: true, block: 0.6 },
+  bow: { name: '長弓', desc: 'イングランドの長弓（約1.8m）。左クリックで引き絞って放つ。矢は照準の先へ飛び、遠いほど山なりに落ちる。鎧を貫く鏃（ボドキン）。頭に当てれば一撃で倒す。近づかれると防ぎにくい。', dmg: 60, range: 2.2, cd: 0.95, maxHits: 1, cone: 0.5, swing: 'draw', bow: true, block: 0.6 },
   lance: { name: 'ランス', desc: '騎乗突撃用の長槍。馬の速さがそのまま威力になり、全速力なら鎧ごと貫く。徒歩でも槍として使える。', dmg: 38, range: 4.9, cd: 0.8, maxHits: 3, pierce: true, cone: 0.75, swing: 'thrust', shield: true, lance: true, block: 0.15 },
+  dual: { name: '双剣', desc: '左右の手に一振りずつ。右、左と途切れなく斬りつける手数の武器。身軽だが盾がなく、守りは薄い。', dmg: 23, range: 2.6, cd: 0.32, maxHits: 4, cone: 0.1, swing: 'dual', twin: true, spd: 1.1, block: 0.4 },
+  dagger: { name: '短剣', desc: '鎧の隙間を突くロンデル・ダガー。間合いは短いが、とても速く、足も速くなる。背中から刺すと威力が2.5倍。', dmg: 27, range: 2.0, cd: 0.26, maxHits: 1, cone: 0.35, swing: 'stab', pierce: true, back: 2.5, spd: 1.25, block: 0.6 },
   // 「将は指揮に専念」ルールのときだけ持つ（武具画面には出さない）
   baton: { name: '指揮杖', desc: '将が持つ指揮の杖。戦うための物ではない。', dmg: 0, range: 0, cd: 1, maxHits: 0, cone: 0, swing: 'diag', cmd: true, block: 0.5 },
 };
@@ -625,6 +627,18 @@ const WPN_BUILD = {
     { const sp = new THREE.Shape(); sp.moveTo(-0.022, 0); sp.quadraticCurveTo(-0.04, 0.12, 0, 0.4); sp.quadraticCurveTo(0.04, 0.12, 0.022, 0); sp.closePath(); const g = ext(sp, 0.008, 0.004, cs); g.applyMatrix4(LEN_Z); X(g, [-0.004, 0, 1.34]); gb.add(g, 'steelL'); } // 木の葉形の穂先
     addAlongZ(gb, cyl(0.03, 0.03, 0.04, 8), 0.75, 'steel'); // ロンデル鍔
     addAlongZ(gb, cone(0.02, 0.12, 6), -0.66, 'steel');
+  },
+  dual(gb, d) { // 双剣の片方：少し幅広の短めの剣
+    const cs = d ? 12 : 6, b = ext(bladeShape(0.056, 0.68, 0.2), 0.006, 0.003, cs); b.applyMatrix4(LEN_Z); X(b, [-0.003, 0, 0.085]); gb.add(b, 'steelL');
+    gb.add(X(box(0.008, 0.014, 0.42), [0, 0, 0.3]), 'steelD'); // 樋
+    const g = tube([[0, -0.1, 0.1], [0, -0.06, 0.075], [0, 0, 0.07], [0, 0.06, 0.075], [0, 0.1, 0.1]], 0.011, d ? 14 : 6, d ? 6 : 4); gb.add(g, 'gold'); // 切っ先側へ反った鍔
+    addAlongZ(gb, cyl(0.016, 0.018, 0.15, 8), -0.005, 'leatherD'); if (d) for (let i = 0; i < 4; i++) gb.add(X(tor(0.0175, 0.0025, 4, 10), [0, 0, -0.06 + i * 0.035]), 'gold');
+    gb.add(X(sph(0.027, 10, 8), [0, 0, -0.095]), 'gold'); gb.add(X(tube([[0, 0, -0.11], [0, 0.03, -0.15], [0, 0.02, -0.22]], 0.008, 6, 4)), 'cloth');
+  },
+  dagger(gb, d) { // ロンデル・ダガー：円い鍔と柄頭、細く鋭い刃
+    const b = ext(bladeShape(0.034, 0.36, 0.16), 0.007, 0.003, d ? 10 : 5); b.applyMatrix4(LEN_Z); X(b, [-0.0035, 0, 0.06]); gb.add(b, 'steelL');
+    addAlongZ(gb, cyl(0.042, 0.042, 0.012, d ? 20 : 8), 0.055, 'gold'); addAlongZ(gb, cyl(0.038, 0.038, 0.014, d ? 20 : 8), -0.085, 'gold');
+    addAlongZ(gb, cyl(0.016, 0.019, 0.13, 8), -0.015, 'leatherD'); if (d) for (let i = 0; i < 4; i++) gb.add(X(tor(0.0185, 0.0025, 4, 10), [0, 0, -0.065 + i * 0.033]), 'brass');
   },
   mace(gb, d) {
     addAlongZ(gb, cyl(0.016, 0.017, 0.62, 8), 0.2, 'steelD');

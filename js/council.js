@@ -82,6 +82,7 @@ export function createCouncil(canvas, api) {
   const glow = new THREE.PointLight(0xffd27a, 0, 1.8, 1.5); sc.add(glow);
   WEAPON_IDS.forEach((id, i) => { const g = new THREE.Group(), m = new THREE.Mesh(buildWeapon(id, 0, true), MAT); m.castShadow = true;
     m.rotation.set(-Math.PI / 2, 0, 0); g.add(m); g.rotation.y = -Math.PI / 2; // +z（刃先）を上へ、刃を部屋の中へ向ける
+    if (WEAPONS[id].twin) { m.position.x = -0.07; const m2 = m.clone(); m2.position.x = 0.07; m2.userData.wpn = id; g.add(m2); pickable.push(m2); }
     const bb = new THREE.Box3().setFromObject(g); const z = RACK.z0 + (RACK.z1 - RACK.z0) * (i / Math.max(1, WEAPON_IDS.length - 1));
     g.position.set(RACK.x, 0.14 - bb.min.y, z); g.userData.top = bb.max.y - bb.min.y + 0.14; m.userData.wpn = id; pickable.push(m); rack.add(g); rackW.set(id, g); });
 
@@ -95,6 +96,7 @@ export function createCouncil(canvas, api) {
   // ---------- 将軍 ----------
   function makeRig(team, lo) {
     const W = WEAPONS[lo.wpn] || WEAPONS.glaive, parts = buildBody(team, ARMORS[lo.self] ? lo.self : 'gothic', true); parts.weapon = buildWeapon(WEAPONS[lo.wpn] ? lo.wpn : 'glaive', team, true);
+    if (W.twin) parts.shield = buildWeapon(lo.wpn, team, true);
     if (W.shield) parts.shield = buildShield(team, (ARMORS[lo.self] || ARMORS.gothic).shield, true);
     return new Rig(sc, MAT, parts);
   }
@@ -151,7 +153,7 @@ export function createCouncil(canvas, api) {
   function statHTML(id) { const W = WEAPONS[id], bar = (lbl, v, max, txt, cls) => `<div class="ws"><span>${lbl}</span><b><i class="${cls || ''}" style="width:${Math.max(4, Math.min(100, v / max * 100)).toFixed(0)}%"></i></b><em>${txt}</em></div>`;
     return `<h4>${W.name}</h4>` + bar('威力', W.dmg, MX.dmg, W.dmg + (W.lance ? '<small>（突撃で最大 約' + Math.round(W.dmg * (1.2 + 18 / 3.2)) + '）</small>' : ''), 'd')
       + bar('振りの速さ', 1 / W.cd, MX.spd, W.cd + '秒', 's') + bar('同時に斬れる', W.maxHits, MX.hit, W.maxHits + '人', 'h') + bar('間合い', W.range, MX.rng, W.range + 'm', 'r')
-      + `<p>${[W.pierce ? '鎧を貫く' : '', W.shield ? '盾つき' : '', W.bow ? '弓（引き絞って放つ）' : '', W.twoHand ? '両手持ち' : ''].filter(Boolean).join('・')}</p>`; }
+      + `<p>${[W.pierce ? '鎧を貫く' : '', W.shield ? '盾つき' : '', W.bow ? '弓（引き絞って放つ）' : '', W.twoHand ? '両手持ち' : '', W.twin ? '二刀流' : '', W.back ? `背後から ×${W.back}` : '', W.spd ? '足が速くなる' : ''].filter(Boolean).join('・')}</p>`; }
   C.setLoadout = lo => { C.lo = { ...lo }; setGuards(ARMORS[lo.army] ? lo.army : 'milanese');
     for (const [id, g] of rackW) g.userData.on = id === lo.wpn; };
   C.focus = mode => { if (VIEWS[mode]) C.mode = mode; };
