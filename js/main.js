@@ -1435,86 +1435,118 @@ const VM = { g: null, holder: null, shield: null, mdx: 0, mdy: 0, sx: 0, sy: 0, 
 function initViewmodel() {
   const t = ME, parts = buildBody(t, heroArmor[t], true), W = WEAPONS[player.wpn];
   VM.g = new THREE.Group(); camera.add(VM.g); VM.holder = new THREE.Group(); VM.g.add(VM.holder);
-  const inner = new THREE.Group(), inner0 = inner; inner.rotation.y = Math.PI; VM.holder.add(inner);
-  if (!W.bow) inner.add(new THREE.Mesh(buildWeapon(player.wpn, t, true), MAT));
-  const gaunt = (z, a, inner = inner0) => {
-    if (parts.hand) { const h = new THREE.Mesh(parts.hand, MAT); h.position.set(0, 0, z); inner.add(h); const fa = new THREE.Mesh(parts.farm, MAT); const ang = -2.09; fa.rotation.x = ang; const off = new THREE.Vector3(0, -0.28, 0).applyEuler(new THREE.Euler(ang, 0, 0)); fa.position.set(0, -0.075 - off.y, z - off.z); inner.add(fa); return; }
-    const m = new THREE.Mesh(parts.farm, MAT); m.rotation.x = a; const off = new THREE.Vector3(0, -0.3, 0).applyEuler(new THREE.Euler(a, 0, 0)); m.position.set(-off.x, -off.y, z - off.z); inner.add(m); };
+  const inner = new THREE.Group(); inner.rotation.y = Math.PI; VM.holder.add(inner);
+  const mk = g => { if (!g) return null; const m = new THREE.Mesh(g, MAT); m.matrixAutoUpdate = false; VM.g.add(m); return m; };
+  VM.armR = mkArm(parts, 1, mk); VM.armL = mkArm(parts, -1, mk); // 腕は肩→肘→手首を毎フレーム解く（両手とも）
   if (W.bow) { initBowVM(parts, inner); VM.g.traverse(o => { o.frustumCulled = false; }); bindVMInput(); return; }
-  VM.q = VMQ[player.wpn] || null; // 矛は「手の位置＋刃の向き」で組む（三人称と同じ持ち方：右手が上、左手は石突き寄り、刃先が前）
-  if (VM.q) { VM.arms = []; for (const [z, sh] of [[0, [0.3, -0.55, 0.12]], [VM.q.rear, [-0.24, -0.55, 0.1]]]) { // 手は柄に、前腕は肩の方へ毎フレーム向ける
-      let hm = null; if (parts.hand) { hm = new THREE.Mesh(parts.hand, MAT); hm.position.set(0, 0, z); inner.add(hm); }
-      const fa = new THREE.Mesh(parts.farm, MAT); VM.g.add(fa); VM.arms.push({ z, fa, sh: new THREE.Vector3(...sh), dy: parts.hand ? -0.075 : 0 }); } } else { gaunt(0, -1.95); if (W.twoHand) gaunt(-0.32, -2.15);
-    if (W.twin) { VM.off = new THREE.Group(); VM.g.add(VM.off); const in2 = new THREE.Group(); in2.rotation.y = Math.PI; VM.off.add(in2); in2.add(new THREE.Mesh(buildWeapon(player.wpn, t, true), MAT)); gaunt(0, -1.95, in2); } } // 双剣の左手
-  if (player.shieldKind) { VM.shield = new THREE.Group(); const sm = new THREE.Mesh(buildShield(t, player.shieldKind, true), MAT); sm.rotation.y = Math.PI; VM.shield.add(sm); const lg = new THREE.Mesh(parts.farm, MAT); lg.rotation.set(-1.4, 0, 0); lg.position.set(0, -0.05, 0.25); VM.shield.add(lg); camera.add(VM.shield); }
+  VM.fp = FP[player.wpn] || FP.arming; // 武器は右手の握り（原点）に合わせ、カメラ座標で組み立てる
+  VM.wpn = mk(buildWeapon(player.wpn, t, true)); VM.wpn2 = W.twin ? mk(buildWeapon(player.wpn, t, true)) : null;
+  if (player.shieldKind) { VM.shield = new THREE.Group(); const sm = new THREE.Mesh(buildShield(t, player.shieldKind, true), MAT); sm.rotation.y = Math.PI; VM.shield.add(sm); VM.g.add(VM.shield); }
   VM.g.traverse(o => { o.frustumCulled = false; }); bindVMInput();
 }
 function bindVMInput() {
   addEventListener('mousemove', e => { if (document.pointerLockElement) { VM.mdx += e.movementX; VM.mdy += e.movementY; } });
   addEventListener('wheel', e => { if (thirdPerson) CAM.dist = clamp(CAM.dist + Math.sign(e.deltaY) * 0.5, 2.2, 9); }, { passive: true });
 }
-// 武器ごとのキーフレーム [位置xyz, 回転xyz]（カメラ座標）。構え→タメ→振り抜き→余韻
-const VMP = {
-  diag: { idle: [[0.3, -0.36, -0.5], [1.15, 0.25, -0.45]], wind: [[0.45, -0.04, -0.36], [1.85, -0.6, -1.2]], hit: [[-0.22, -0.44, -0.62], [-0.35, 0.9, 0.5]], follow: [[-0.42, -0.55, -0.5], [-0.6, 1.25, 0.75]] },
-  sweep: { idle: [[0.33, -0.42, -0.32], [0.55, 0.45, -0.2]], wind: [[0.58, -0.24, -0.16], [0.2, -1.25, -1.35]], hit: [[-0.3, -0.36, -0.45], [0.1, 1.15, -1.35]], follow: [[-0.55, -0.42, -0.32], [0.05, 1.6, -1.25]] },
-  over: { idle: [[0.32, -0.4, -0.45], [1.05, 0.15, -0.2]], wind: [[0.25, 0.14, -0.22], [2.3, 0.1, -0.1]], hit: [[0.06, -0.48, -0.72], [-0.45, 0, 0]], follow: [[0.0, -0.62, -0.62], [-0.75, -0.05, 0.05]] },
-  kata: { idle: [[0.2, -0.3, -0.5], [0.7, 0.12, -0.15]], wind: [[0.26, 0.06, -0.3], [2.15, -0.25, -0.55]], hit: [[-0.14, -0.42, -0.62], [-0.3, 0.7, 0.35]], follow: [[-0.3, -0.52, -0.5], [-0.55, 0.95, 0.55]] },
-  dual: { idle: [[0.3, -0.34, -0.5], [1.0, 0.3, -0.5]], wind: [[0.44, -0.08, -0.4], [1.7, -0.5, -1.1]], hit: [[-0.12, -0.4, -0.66], [-0.2, 0.8, 0.5]], follow: [[-0.26, -0.48, -0.56], [-0.4, 1.0, 0.7]] },
-  stab: { idle: [[0.25, -0.33, -0.48], [0.35, 0.3, -0.25]], wind: [[0.33, -0.28, -0.3], [0.25, 0.2, -0.2]], hit: [[0.05, -0.25, -0.95], [0.05, 0.08, 0]], follow: [[0.1, -0.3, -0.8], [0.1, 0.12, 0]] },
-  couch: { idle: [[0.28, -0.4, -0.25], [0.04, 0.1, 0]], wind: [[0.3, -0.36, -0.08], [0.1, 0.12, 0]], hit: [[0.22, -0.37, -0.95], [0, 0.04, 0]], follow: [[0.22, -0.38, -0.85], [0.02, 0.05, 0]] },
-};
-// K(手の位置, 刃の向き, 刃先の向き)：カメラ座標。武器の +z が刃の方向、+y が刃先
+// ---- 一人称の武器と腕 ----
+// 姿勢 = 右手の握りの位置 p ＋ 刃の向き d ＋ 刃（拳の指関節）の向き u。座標はカメラ基準（x 右・y 上・-z 前）
+// 振りは「振りの面」の上で刃の角度を回す：刃の向きの接線がそのまま刃の向き（刃筋が立つ）
 const _vz = new THREE.Vector3(), _vy = new THREE.Vector3(), _vx = new THREE.Vector3(), _vm = new THREE.Matrix4();
-function K(p, d, u) { _vz.set(-d[0], -d[1], -d[2]).normalize(); if (!u) u = [d[2], 0, -d[0]]; // 指定なしは横振りの進む向き（刃の向きを上から見て左回りに90°）
+function K(p, d, u) { _vz.set(-d[0], -d[1], -d[2]).normalize(); if (!u) u = [d[2], 0, -d[0]]; // 弓用（inner が y 回りに半回転しているので刃の向きを反転）
   _vy.set(u[0], u[1], u[2]); _vy.addScaledVector(_vz, -_vy.dot(_vz)).normalize(); _vx.crossVectors(_vy, _vz);
   return { p, q: new THREE.Quaternion().setFromRotationMatrix(_vm.makeBasis(_vx, _vy, _vz)) }; }
-const VMQ = {
-  glaive: { rear: -0.55,
-    idle: K([0.2, -0.3, -0.5], [-0.28, 0.5, -0.8], [-0.6, -0.5, -1]),
-    wind: K([0.32, -0.2, -0.42], [0.75, 0.55, -0.55], [-0.4, -0.2, -1]),
-    hit: K([0.04, -0.32, -0.58], [-0.1, 0.06, -1], [-1, -1, 0]),
-    follow: K([-0.24, -0.36, -0.5], [-0.8, 0.0, -0.65], [-0.6, -0.5, 0.8]),
-    block: K([0.02, -0.2, -0.5], [-1, 0.25, -0.12], [0, 1, 0.1]) },
-  katana: { rear: -0.16, // 刀：中段（刃は下）→ 頭上に振りかぶる（刃は前）→ 右上から左下へ斬り下ろす
-    idle: K([0.14, -0.3, -0.46], [-0.12, 0.5, -1], [0, -1, -0.3]),
-    wind: K([0.26, 0.02, -0.44], [0.25, 1, 0.45], [0, 0.35, -1]),
-    hit: K([0.0, -0.2, -0.58], [-0.9, -0.45, -0.55], [0.1, -1, 0.3]),
-    follow: K([-0.16, -0.38, -0.5], [-0.8, -0.75, 0.05], [0.35, -1, 0.4]),
-    block: K([0.0, -0.14, -0.5], [-1, 0.3, -0.15], [0, 1, 0.1]) },
+function KP(p, d, u) { _vz.set(d[0], d[1], d[2]).normalize(); _vy.set(u[0], u[1], u[2]); _vy.addScaledVector(_vz, -_vy.dot(_vz)).normalize(); _vx.crossVectors(_vy, _vz);
+  return { p, d, u, q: new THREE.Quaternion().setFromRotationMatrix(_vm.makeBasis(_vx, _vy, _vz)) }; }
+const mirP = o => KP([-o.p[0], o.p[1], o.p[2]], [-o.d[0], o.d[1], o.d[2]], [-o.u[0], o.u[1], o.u[2]]); // 左手用（左右の鏡写し）
+// 刃の向き u を省いたキーは「切っ先の動く向き」から決める（刃が進む向きを向く＝刃筋が立つ）
+const FPS = {
+  arming: { idle: [[0.22, -0.3, -0.42], [-0.2, 0.75, -0.6], [-0.3, -0.4, -1]], // 片手剣：右肩の上から左下へ（左手は盾）
+    keys: [[0.28, [0.3, -0.02, -0.3], [0.45, 0.55, 0.7], [-0.3, 0.5, -0.8]], [0.4, [0.26, -0.08, -0.48], [0.55, 0.65, -0.5], 0, 'i'], [0.47, [0.08, -0.26, -0.52], [-0.9, 0.08, -0.45], 0, 'l'], [0.58, [-0.1, -0.36, -0.44], [-0.65, -0.65, -0.2], 0, 's']] },
+  longsword: { rear: -0.17, idle: [[0.14, -0.3, -0.42], [-0.28, 0.5, -0.82], [-0.4, -0.6, -0.6]], // 両手剣：右肩に担いで斜めに斬り下ろす
+    keys: [[0.28, [0.27, 0.0, -0.28], [0.5, 0.55, 0.65], [-0.2, 0.5, -0.8]], [0.4, [0.24, -0.08, -0.46], [0.6, 0.55, -0.55], 0, 'i'], [0.47, [0.04, -0.2, -0.52], [-0.9, 0.0, -0.45], 0, 'l'], [0.58, [-0.16, -0.33, -0.44], [-0.7, -0.6, -0.1], 0, 's']],
+    block: [[-0.02, -0.15, -0.44], [1, 0.35, -0.2], [0, 1, 0.1]] },
+  katana: { rear: -0.16, idle: [[0.08, -0.3, -0.44], [-0.1, 0.42, -1], [-0.65, -1, -0.1]], // 刀：中段（刃は下）→ 頭上（刃は上）→ 右上から左下へ袈裟斬り
+    keys: [[0.12, [0.12, -0.2, -0.42], [0.05, 0.85, -0.5], [0, -0.5, -1]], [0.3, [0.2, 0.08, -0.3], [0.3, 0.65, 0.7], [-0.3, 0.6, -0.7]], [0.4, [0.2, -0.02, -0.46], [0.4, 0.8, -0.45], 0, 'i'],
+      [0.47, [0.04, -0.2, -0.5], [-0.85, 0.12, -0.5], 0, 'l'], [0.58, [-0.16, -0.36, -0.44], [-0.55, -0.8, -0.1], 0, 's']],
+    block: [[-0.02, -0.14, -0.44], [1, 0.3, -0.2], [0, 1, 0.1]] },
+  dual: { twin: true, idle: [[0.21, -0.3, -0.42], [-0.1, 0.75, -0.65], [-0.3, -0.4, -1]], // 双剣：右・左と交互に。振らない手は構えたまま
+    keys: [[0.26, [0.28, -0.03, -0.3], [0.45, 0.55, 0.7], [-0.3, 0.5, -0.8]], [0.38, [0.24, -0.08, -0.48], [0.55, 0.65, -0.5], 0, 'i'], [0.47, [0.08, -0.26, -0.52], [-0.9, 0.08, -0.45], 0, 'l'], [0.58, [-0.08, -0.36, -0.44], [-0.65, -0.65, -0.2], 0, 's']],
+    block: [[0.1, -0.24, -0.42], [-0.6, 0.75, -0.3], [-0.4, -0.3, -1]] },
+  glaive: { rear: -0.55, idle: [[0.06, -0.3, -0.5], [-0.2, 0.42, -0.9], [-0.7, -0.3, -0.6]], // 偃月矛：右後ろへ引いて右から左へ薙ぎ払う
+    keys: [[0.36, [0.34, -0.32, -0.3], [0.85, 0.05, 0.4], [-0.4, 0.1, -1]], [0.46, [0.24, -0.28, -0.5], [0.6, 0.12, -0.8], 0, 'i'], [0.53, [0.0, -0.28, -0.56], [-0.3, 0.05, -0.95], 0, 'l'], [0.65, [-0.24, -0.3, -0.42], [-0.9, -0.05, -0.4], 0, 's']],
+    block: [[-0.02, -0.2, -0.46], [1, 0.22, -0.15], [0, 1, 0.1]] },
+  poleaxe: { rear: -0.48, idle: [[0.08, -0.32, -0.46], [-0.12, 0.45, -0.9], [-1, 0, 0]], // ポールアックス：頭上から叩き割る
+    keys: [[0.38, [0.24, -0.06, -0.44], [0.18, 0.8, 0.55], [0, 0.6, -0.6]], [0.5, [0.14, -0.12, -0.52], [0.0, 0.9, -0.45], 0, 'i'], [0.57, [0.05, -0.4, -0.58], [-0.05, -0.15, -1], 0, 'l'], [0.68, [0.04, -0.52, -0.52], [-0.05, -0.4, -0.92], 0, 's']],
+    block: [[-0.02, -0.2, -0.46], [1, 0.22, -0.15], [0, 1, 0.1]] },
+  mace: { idle: [[0.22, -0.3, -0.42], [-0.12, 0.85, -0.5], [-0.1, -0.3, -1]], // メイス：右上から振り下ろす（左手は盾）
+    keys: [[0.38, [0.3, 0.0, -0.34], [0.2, 0.6, 0.75], [0, 0.6, -0.6]], [0.5, [0.22, -0.06, -0.46], [0.0, 0.9, -0.4], 0, 'i'], [0.57, [0.1, -0.3, -0.58], [-0.1, -0.1, -1], 0, 'l'], [0.68, [0.07, -0.4, -0.46], [-0.1, -0.6, -0.8], 0, 's']] },
+  dagger: { idle: [[0.2, -0.3, -0.4], [-0.15, 0.3, -1], [0, 1, 0.25]], // 短剣：引いてから真っすぐ突く
+    keys: [[0.28, [0.26, -0.33, -0.27], [-0.12, 0.34, -1], [0, 1, 0.25]], [0.5, [0.05, -0.22, -0.68], [-0.04, 0.1, -1], [0, 1, 0.1], 's'], [0.7, [0.08, -0.24, -0.6], [-0.06, 0.14, -1], [0, 1, 0.15]]],
+    block: [[0.08, -0.2, -0.38], [-0.6, 0.75, -0.25], [-0.3, -0.3, -1]] },
+  lance: { idle: [[0.25, -0.46, -0.42], [-0.12, 0.07, -1], [0, 1, 0]], // ランス：右脇に抱えて前へ押し出す（左手は盾）
+    keys: [[0.3, [0.26, -0.45, -0.32], [-0.11, 0.08, -1], [0, 1, 0]], [0.44, [0.2, -0.42, -0.66], [-0.08, 0.05, -1], [0, 1, 0], 's'], [0.7, [0.22, -0.44, -0.58], [-0.09, 0.06, -1], [0, 1, 0]]] },
+  baton: { idle: [[0.22, -0.32, -0.42], [-0.25, 0.6, -0.75], [0, -0.5, -1]], // 指揮杖
+    keys: [[0.3, [0.28, -0.08, -0.3], [0.4, 0.6, 0.6], [-0.3, 0.5, -0.8]], [0.48, [0.04, -0.24, -0.52], [-0.85, 0.1, -0.5], 0, 's']] },
 };
-function qBlend(A, B, t, snap) { const e = t <= 0 ? 0 : t >= 1 ? 1 : snap ? 1 - (1 - t) ** 3 : t * t * (3 - 2 * t);
-  return { p: [0, 1, 2].map(j => A.p[j] + (B.p[j] - A.p[j]) * e), q: A.q.clone().slerp(B.q, e) }; }
-const _qe = new THREE.Quaternion(), _ee = new THREE.Euler();
-function vmBlend(A, B, t) { const e = t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); return [[0, 1, 2].map(j => A[0][j] + (B[0][j] - A[0][j]) * e), [0, 1, 2].map(j => A[1][j] + (B[1][j] - A[1][j]) * e)]; }
-function vmSnap(A, B, t) { const e = t <= 0 ? 0 : t >= 1 ? 1 : 1 - (1 - t) ** 3; return [[0, 1, 2].map(j => A[0][j] + (B[0][j] - A[0][j]) * e), [0, 1, 2].map(j => A[1][j] + (B[1][j] - A[1][j]) * e)]; }
+const FP = {};
+for (const [id, S] of Object.entries(FPS)) { const P = (p, d, u) => KP(p, d, u), tip = (p, d) => { const n = Math.hypot(...d); return p.map((v, j) => v + d[j] / n * 0.7); };
+  const ks = [[0, ...S.idle], ...S.keys, [1, ...S.idle]], tr = ks.map((k, i) => { let u = k[3]; if (!u) { const a = tip(ks[i - 1][1], ks[i - 1][2]), b = i + 1 < ks.length - 1 ? tip(ks[i + 1][1], ks[i + 1][2]) : tip(k[1], k[2]); u = b.map((v, j) => v - a[j]); }
+    return [k[0], P(k[1], k[2], u), k[4]]; });
+  const F = FP[id] = { rear: S.rear, twin: S.twin, idle: tr[0][1], block: S.block && P(...S.block), tr };
+  if (F.twin) { F.idleL = mirP(F.idle); F.trL = tr.map(([t, p, e]) => [t, mirP(p), e]); F.blockL = mirP(F.block); } }
+const SHD_IDLE = { p: [-0.46, -0.5, -0.58], r: [0.1, 0.75, 0.08] }, SHD_BLOCK = { p: [-0.14, -0.3, -0.5], r: [0.05, 0.1, 0] };
+function qBlend(A, B, t) { return blendP(A, B, easeK(undefined, clamp(t, 0, 1))); }
+function easeK(e, s) { return e === 'l' ? s : e === 'i' ? s * s : e === 's' ? 1 - (1 - s) ** 3 : s * s * (3 - 2 * s); }
+function blendP(A, B, e) { return { p: [0, 1, 2].map(j => A.p[j] + (B.p[j] - A.p[j]) * e), q: A.q.clone().slerp(B.q, e) }; }
+function evalTrack(tr, k) { let i = 1; while (i < tr.length - 1 && k > tr[i][0]) i++; const a = tr[i - 1], b = tr[i];
+  return blendP(a[1], b[1], easeK(b[2], clamp((k - a[0]) / Math.max(1e-4, b[0] - a[0]), 0, 1))); }
+// 腕：肩→肘→手首を2関節で解く（IK）。肘は下・外へ。手を上げると肩も上がり、届かなければ肩を前へ出す
+const MIRR = new THREE.Matrix4().makeScale(-1, 1, 1), _hx = new THREE.Vector3(), _hy = new THREE.Vector3(), _hz = new THREE.Vector3(), _hp = new THREE.Vector3();
+const _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _az = new THREE.Vector3(), _aw = new THREE.Vector3(), _ad = new THREE.Vector3(), _ae = new THREE.Vector3(), _ap = new THREE.Vector3(), _ar = new THREE.Vector3();
+function mkArm(parts, side, mk) { return { side, ua: mk(parts.uarm), co: mk(parts.couter), fa: mk(parts.farm), hd: mk(parts.hand), sh0: new THREE.Vector3(0.2 * side, -0.4, 0.06), sh: new THREE.Vector3() }; }
+function putM(m, x, y, z, p, mir) { if (!m) return; m.visible = true; m.matrix.makeBasis(x, y, z).setPosition(p); if (mir) m.matrix.multiply(MIRR); m.matrixWorldNeedsUpdate = true; }
+function bone(m, o, to, ref, ref2, mir) { if (!m) return; _ay.subVectors(o, to).normalize(); _ax.crossVectors(_ay, ref);
+  if (_ax.lengthSq() < 1e-4) _ax.crossVectors(_ay, ref2); _ax.normalize(); _az.crossVectors(_ax, _ay); putM(m, _ax, _ay, _az, o, mir); }
+function armShow(A, v) { for (const k of ['ua', 'co', 'fa', 'hd']) if (A[k]) A[k].visible = v; }
+function armTo(A, palm, hx, hy, hz) {
+  const mir = A.side > 0; let Ls = 0.3, Lf = 0.28; const W = _aw.copy(palm).addScaledVector(hy, -0.075), S = A.sh.copy(A.sh0);
+  S.y += clamp(W.y + 0.22, 0, 0.4) * 0.3;
+  _ad.subVectors(W, S); let L = _ad.length(); _ad.divideScalar(L || 1); let mx = Ls + Lf - 0.006;
+  const st = A.stretch ? clamp(L / mx, 1, A.stretch) : 1; Ls *= st; Lf *= st; mx *= st; // 弓手だけ少し伸ばせる
+  if (L > mx) { S.addScaledVector(_ad, L - mx); L = mx; } L = Math.max(L, 0.1);
+  const ca = clamp((Ls * Ls + L * L - Lf * Lf) / (2 * Ls * L), -1, 1), sa = Math.sqrt(1 - ca * ca);
+  _ap.set(0.75 * A.side, -1, 0.35); _ap.addScaledVector(_ad, -_ap.dot(_ad)).normalize();
+  const E = _ae.copy(S).addScaledVector(_ad, Ls * ca).addScaledVector(_ap, Ls * sa);
+  _ar.copy(_ap).negate(); bone(A.ua, S, E, _ar, _ad, mir); if (st > 1 && A.ua) A.ua.matrix.scale(_ap.set(1, st, 1));
+  bone(A.fa, E, W, hz, hy, mir); if (st > 1 && A.fa) A.fa.matrix.scale(_ap.set(1, st, 1));
+  if (A.co && A.fa) { A.co.visible = true; A.co.matrix.copy(A.fa.matrix); A.co.matrixWorldNeedsUpdate = true; }
+  putM(A.hd, hx, hy, hz, palm, mir);
+}
+const _qe = new THREE.Quaternion(), _ee = new THREE.Euler(), _mq = new THREE.Matrix4(); let VM_Z = 1.25; // 奥行きを伸ばして腕と武器を小さめに見せる（一人称用の画角）
+function handOf(P) { _mq.makeRotationFromQuaternion(P.q); _mq.extractBasis(_hx, _hy, _hz); _hp.set(P.p[0], P.p[1], P.p[2]); }
+function updateFP(dt) {
+  const F = VM.fp, on = player.anim > 0, k = on ? 1 - player.anim / player.animDur : 0, L2 = F.twin && player.swing === 'dualL';
+  let R = on && !L2 ? evalTrack(F.tr, k) : F.idle, Lp = F.twin ? (on && L2 ? evalTrack(F.trL, k) : F.idleL) : null;
+  VM.qb = (VM.qb || 0) + ((player.blocking && !on ? 1 : 0) - (VM.qb || 0)) * Math.min(1, dt * 12);
+  if (VM.qb > 0.01 && F.block) { R = blendP(R, F.block, VM.qb); if (Lp) Lp = blendP(Lp, F.blockL, VM.qb); }
+  const [bx, by] = vmSway(dt); // 揺れは腕ごと
+  VM.g.position.set(bx + VM.sx + VM.sp * 0.06, by + VM.sy - VM.sp * 0.07 - VM.land * 0.03, 0);
+  VM.g.rotation.set(-VM.sp * 0.22 - CAM.kick * 0.05, VM.sx * 1.5, VM.sp * 0.18, 'YXZ'); VM.g.scale.z = VM_Z;
+  handOf(R); putM(VM.wpn, _hx, _hy, _hz, _hp, false); armTo(VM.armR, _hp, _hx, _hy, _hz);
+  if (Lp) { handOf(Lp); putM(VM.wpn2, _hx, _hy, _hz, _hp, false); armTo(VM.armL, _hp, _hx, _hy, _hz); }
+  else if (F.rear !== undefined) { _hp.addScaledVector(_hz, F.rear); armTo(VM.armL, _hp, _hx, _hy, _hz); } // 両手持ち：左手は柄の後ろ
+  else if (VM.shield) { const b = VM.sb = (VM.sb || 0) + ((player.blocking ? 1 : 0) - (VM.sb || 0)) * Math.min(1, dt * 12), A = SHD_IDLE, B = SHD_BLOCK, l = j => A.p[j] + (B.p[j] - A.p[j]) * b, r = j => A.r[j] + (B.r[j] - A.r[j]) * b;
+    VM.shield.position.set(l(0), l(1), l(2)); VM.shield.rotation.set(r(0), r(1), r(2), 'YXZ'); VM.shield.updateMatrix();
+    VM.shield.matrix.extractBasis(_ax, _ay, _az); _hz.copy(_ay); _hy.copy(_az).negate(); _hx.crossVectors(_hy, _hz); _hp.copy(VM.shield.position); // 持ち手を握る：指は盾の表側、手首は手前
+    armTo(VM.armL, _hp, _hx, _hy, _hz); }
+  else armShow(VM.armL, false);
+}
 function updateViewmodel(dt) {
   const fp = !thirdPerson && player.alive && !ended; VM.g.visible = fp; if (VM.shield) VM.shield.visible = fp;
   CAM.hitstop = Math.max(0, CAM.hitstop - dt); CAM.kick = Math.max(0, CAM.kick - dt * 5); CAM.shake = Math.max(0, CAM.shake - dt * 2.2);
   if (!fp) { if (camera.fov !== 72) { camera.fov = 72; camera.updateProjectionMatrix(); if (VM.bow) VM.bow.zoom = 72; } return; }
   if (VM.bow) return updateBowVM(dt);
-  if (VM.q) return updateVMQ(dt);
-  const pz = VMP[player.swing === 'thrust' ? 'couch' : player.swing === 'dualL' ? 'dual' : player.swing] || VMP.diag; let pose = pz.idle;
-  if (player.anim > 0) { const k = 1 - player.anim / player.animDur, hit = (SWINGS[player.swing] || SWINGS.diag).hit, w0 = hit * 0.8, h1 = hit + 0.08, f1 = hit + 0.3;
-    if (k < w0) pose = vmBlend(pz.idle, pz.wind, k / w0);
-    else if (k < h1) pose = vmSnap(pz.wind, pz.hit, (k - w0) / (h1 - w0));
-    else if (k < f1) pose = vmBlend(pz.hit, pz.follow, (k - h1) / (f1 - h1));
-    else pose = vmBlend(pz.follow, pz.idle, (k - f1) / (1 - f1)); }
-  if (VM.off && player.blocking && player.anim <= 0) pose = [[0.14, -0.24, -0.5], [0.85, 0.35, 0.75]]; // 双剣の防御：2本を交差
-  else if (player.anim <= 0 && player.blocking && !player.shieldKind) pose = [[0.05, -0.2, -0.45], [0.25, 1.35, -1.4]];
-  // 揺れ：呼吸・歩き（8の字）・走り（下げて傾ける）・騎乗（馬の歩様に合わせる）・視点移動の遅れ
-  const h = horses[ME], amt = clamp(player.spd / 5, 0, 1), sprint = !player.mounted && player.spd > 7 ? 1 : 0;
-  let bx = 0, by = Math.sin(windU.value * 1.6) * 0.004, rz = 0;
-  if (player.mounted && h) { const u = (h.cyc || 0) % 1, g = h.gait || 0; by += g === 3 ? Math.sin(u * Math.PI * 2 - 0.6) * 0.03 : g ? Math.abs(Math.sin(u * Math.PI * 4)) * (g === 2 ? 0.025 : 0.01) : 0; }
-  else { bx = Math.sin(player.phase) * 0.018 * amt; by += -Math.abs(Math.cos(player.phase)) * 0.022 * amt; }
-  VM.sx += (-VM.mdx * 0.0009 - VM.sx) * Math.min(1, dt * 10); VM.sy += (VM.mdy * 0.0009 - VM.sy) * Math.min(1, dt * 10); VM.mdx *= 0.5; VM.mdy *= 0.5;
-  VM.sp = (VM.sp || 0) + (sprint - (VM.sp || 0)) * Math.min(1, dt * 6); VM.land = Math.max(0, VM.land - dt * 4); if (player.air) VM.land = 0.6;
-  VM.holder.position.set(pose[0][0] + bx + VM.sx + VM.sp * 0.08, pose[0][1] + by + VM.sy - VM.sp * 0.08 - VM.land * 0.03, pose[0][2]);
-  VM.holder.rotation.set(pose[1][0] - VM.sp * 0.35 - CAM.kick * 0.06, pose[1][1] + VM.sx * 2, pose[1][2] + rz + VM.sp * 0.3, 'YXZ');
-  if (VM.off) { const L = player.swing === 'dualL' && player.anim > 0, A = L ? pose : player.anim > 0 ? pz.idle : pose, R = L ? pz.idle : pose; // 振っていない方の手は構えのまま（左は右の鏡写し）
-    const set = (g, q, m) => { g.position.set(m * q[0][0] + bx + VM.sx + m * VM.sp * 0.08, q[0][1] + by + VM.sy - VM.sp * 0.08 - VM.land * 0.03, q[0][2]); g.rotation.set(q[1][0] - VM.sp * 0.35 - CAM.kick * 0.06, m * q[1][1] + VM.sx * 2, m * (q[1][2] + VM.sp * 0.3), 'YXZ'); };
-    set(VM.holder, R, 1); set(VM.off, A, -1); }
-  if (VM.shield) { const b = player.blocking ? 1 : 0; VM.sb += (b - VM.sb) * Math.min(1, dt * 12);
-    VM.shield.position.set(-0.42 + VM.sb * 0.27 + bx + VM.sx, -0.48 + VM.sb * 0.26 + by + VM.sy, -0.62 + VM.sb * 0.12); VM.shield.rotation.set(0, 0.55 - VM.sb * 0.5, 0); }
+  updateFP(dt);
 }
 function vmSway(dt) {
   const h = horses[ME], amt = clamp(player.spd / 5, 0, 1), sprint = !player.mounted && player.spd > 7 ? 1 : 0;
@@ -1524,21 +1556,6 @@ function vmSway(dt) {
   VM.sx += (-VM.mdx * 0.0009 - VM.sx) * Math.min(1, dt * 10); VM.sy += (VM.mdy * 0.0009 - VM.sy) * Math.min(1, dt * 10); VM.mdx *= 0.5; VM.mdy *= 0.5;
   VM.sp = (VM.sp || 0) + (sprint - (VM.sp || 0)) * Math.min(1, dt * 6); VM.land = Math.max(0, VM.land - dt * 4); if (player.air) VM.land = 0.6;
   return [bx, by];
-}
-function updateVMQ(dt) {
-  const Q = VM.q; let pose = Q.idle;
-  if (player.anim > 0) { const k = 1 - player.anim / player.animDur, hit = (SWINGS[player.swing] || SWINGS.diag).hit, w0 = hit * 0.75, h1 = hit + 0.06, f1 = hit + 0.3;
-    if (k < w0) pose = qBlend(Q.idle, Q.wind, k / w0);
-    else if (k < h1) pose = qBlend(Q.wind, Q.hit, (k - w0) / (h1 - w0), true);
-    else if (k < f1) pose = qBlend(Q.hit, Q.follow, (k - h1) / (f1 - h1));
-    else pose = qBlend(Q.follow, Q.idle, (k - f1) / (1 - f1)); }
-  VM.qb = (VM.qb || 0) + ((player.blocking && player.anim <= 0 ? 1 : 0) - (VM.qb || 0)) * Math.min(1, dt * 12);
-  if (VM.qb > 0.01) pose = qBlend(pose, Q.block, VM.qb);
-  const [bx, by] = vmSway(dt);
-  VM.holder.position.set(pose.p[0] + bx + VM.sx + VM.sp * 0.08, pose.p[1] + by + VM.sy - VM.sp * 0.08 - VM.land * 0.03, pose.p[2]);
-  VM.holder.quaternion.copy(pose.q).premultiply(_qe.setFromEuler(_ee.set(-VM.sp * 0.25 - CAM.kick * 0.06, VM.sx * 2, VM.sp * 0.2, 'YXZ')));
-  for (const A of VM.arms) { const w = _vx.set(0, A.dy, -A.z).applyQuaternion(VM.holder.quaternion).add(VM.holder.position), d = _vy.copy(A.sh).sub(w).normalize();
-    A.fa.position.copy(w).addScaledVector(d, 0.3); A.fa.quaternion.setFromUnitVectors(_vz.set(0, -1, 0), d.negate()); }
 }
 // 一人称の弓：左手で弓を握り、右手で弦を引く。弓の座標は 縦=+z（上の弭）、前=+y（矢の飛ぶ向き）、握り=原点
 function initBowVM(parts, inner) {
@@ -1552,12 +1569,8 @@ function initBowVM(parts, inner) {
     const hd = new THREE.Mesh(new THREE.ConeGeometry(0.009, 0.06, 4).translate(0, 0.83, 0), new THREE.MeshStandardMaterial({ color: 0x555a60, metalness: 1, roughness: 0.35 }));
     ar.add(sh, hd); for (let k = 0; k < 3; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.1, 0.022).translate(0, 0.07, 0.013), new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 1 })); f.rotation.y = k * Math.PI * 2 / 3; ar.add(f); } }
   const arW = ar; inner.add(arW); // 矢は弓の +y 向き（つがえた所が原点）
-  let lh = null, rh = null; if (parts.hand) { lh = new THREE.Mesh(parts.hand, MAT); inner.add(lh); rh = new THREE.Mesh(parts.hand, MAT); inner.add(rh); }
-  const armM = new THREE.MeshStandardMaterial({ color: 0xb4bac2, metalness: 0.9, roughness: 0.32 }); // 弓の腕は肩まで伸びる籠手（筒の口が見えないように）
-  const armG = new THREE.CylinderGeometry(0.042, 0.06, 0.75, 14, 1, false).translate(0, -0.375, 0);
-  const fl = new THREE.Mesh(armG, armM), fr = new THREE.Mesh(armG, armM); VM.g.add(fl, fr);
-  for (const y of [-0.04, -0.3]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.046 + -y * 0.02, 0.006, 6, 18), new THREE.MeshStandardMaterial({ color: 0xc9a24c, metalness: 1, roughness: 0.3 })); r.rotation.x = Math.PI / 2; r.position.y = y; fl.add(r); }
-  VM.bow = { s1, s2, ar: arW, lh, rh, fl, fr, pull: 0, vib: 0,
+  VM.armL.sh0.set(-0.17, -0.27, -0.02); VM.armL.stretch = 1.3; // 弓手は前へ伸ばす（腕を少し長く見せる）
+  VM.bow = { s1, s2, ar: arW, pull: 0, vib: 0,
     idle: K([-0.24, -0.36, -0.66], [-0.4, 0.85, -0.35], [0.2, 0.2, -1]), aim: K([-0.075, -0.05, -0.78], [-0.32, 1, 0], [0.0025, 0.0018, -1]) };
 }
 const _bA = new THREE.Vector3(), _bB = new THREE.Vector3(), _bU = new THREE.Vector3(0, 1, 0), _bD = new THREE.Vector3(0, -1, 0), _bT = new THREE.Vector3(0, -0.16, 0.9), _bL = new THREE.Vector3(0, -0.16, -0.9);
@@ -1578,12 +1591,14 @@ function updateBowVM(dt) {
   const ny = -0.16 - pull * 0.42 + Math.sin(B.vib * 40) * B.vib * 0.012, nock = _bA.set(0, ny, 0);
   bowString(B.s1, _bT, nock); bowString(B.s2, _bL, nock);
   B.ar.visible = arrow; B.ar.position.set(0.012, ny, 0);
-  const rv = pull > 0.35; B.fr.visible = false; // 引き手の前腕は顔の横で画面の外
-  // 前腕は肩の方へ（左手=握り、右手=弦）
-  const inv = _qe.copy(VM.holder.quaternion), toCam = v => v.set(-v.x, v.y, -v.z).applyQuaternion(inv).add(VM.holder.position); // inner は y 回りに半回転
-  for (const [fa, w, sh] of [[B.fl, toCam(_vx.set(0, -0.075, 0)), [-0.55, -0.75, -0.1]], [B.fr, toCam(_vy.set(0, ny - 0.03, -0.03)), [0.35, -0.55, 0.3]]]) {
-    const d = _vz.set(...sh).sub(w).normalize(); fa.position.copy(w); fa.quaternion.setFromUnitVectors(_bD, d); } // 手首から肩の方へ伸ばす
+  // 腕：左手は握り、右手は弦をつまむ（指は前、手首は手前）。inner の座標からカメラ座標へ直して腕を解く
+  VM.holder.updateMatrix(); _mq.copy(VM.holder.matrix).multiply(_bR);
+  _hx.set(1, 0, 0).transformDirection(_mq); _hy.set(0, 1, 0).transformDirection(_mq); _hz.set(0, 0, 1).transformDirection(_mq);
+  _hp.set(0, 0, 0).applyMatrix4(_mq); armTo(VM.armL, _hp, _hx, _hy, _hz);
+  _hp.set(0.004, ny - 0.032, 0).applyMatrix4(_mq); armTo(VM.armR, _hp, _hx, _hy, _hz);
+  const kb = player.anim > 0 ? 1 - player.anim / player.animDur : 0; armShow(VM.armR, kb < BOW_K0 * 0.4 || kb > 0.9); // 引き手は顔の横で画面の外（構えた後は見せない）
 }
+const _bR = new THREE.Matrix4().makeRotationY(Math.PI);
 function updateCamera(dt) {
   const p = player, h = horses[ME];
   if (!p.alive && spectate && SPEC.on) { camera.position.set(SPEC.x, SPEC.y, SPEC.z); camera.rotation.set(pitch, yaw, 0, 'YXZ'); return; }
@@ -2110,7 +2125,7 @@ function startGame(cfg) {
   clock.getDelta(); if (!TEST || !params.has('manual')) setTimeout(loop, 0);
   window.G = { FX, bowDraw, bowLoose, ents, squads, msgs, arrows, step, frame, heroes, horses, NET, sendOrder, openMap, selected, orderSelected, orderFormation, issueOrder, playerAttack, tryMount, keys, FORMS, dealDamage, elim, startBattle, pressReady, deployApply, teamFrame, fw, zoneDims, aiTeams, human,
     get player() { return player }, get gameT() { return gameT }, get ME() { return ME }, get ended() { return ended }, get phase() { return phase }, get deployT() { return deployT }, ready, frameNo: () => frameNo, get NT() { return NT }, get zone() { return zone },
-    set spectate(v) { spectate = v; }, get GEN() { return GEN }, get VM() { return VM }, get STANCE() { return STANCE }, setStance, genFlags, camera: () => camera, scene: () => scene, renderer: () => renderer, packSnap, crowds, get LODR() { return LODR }, set LODR(v) { LODR = v; }, applyPreset, LO, get SIDE() { return SIDE }, get COOP() { return COOP }, breakSquad, moraleTick, view(o) { if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.tp !== undefined) thirdPerson = o.tp; },
+    set spectate(v) { spectate = v; }, get GEN() { return GEN }, get VM() { return VM }, fpWpn(w) { camera.remove(VM.g); for (const k of ['shield', 'bow', 'fp', 'wpn', 'wpn2']) VM[k] = null; const W = WEAPONS[w]; Object.assign(player, { wpn: w, W, swing: WEAPON_SWING[w], shieldKind: W.shield ? ARMORS[heroArmor[ME]].shield : null }); initViewmodel(); }, get STANCE() { return STANCE }, setStance, genFlags, camera: () => camera, scene: () => scene, renderer: () => renderer, packSnap, crowds, get LODR() { return LODR }, set LODR(v) { LODR = v; }, applyPreset, LO, get SIDE() { return SIDE }, get COOP() { return COOP }, breakSquad, moraleTick, view(o) { if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.tp !== undefined) thirdPerson = o.tp; },
     async shot(name) { frame(0.016); if (mapOpen) drawMap(); const url = (mapOpen && params.has('mapshot') ? mapC : renderer.domElement).toDataURL('image/png'); return (await fetch('/shot?name=' + name, { method: 'POST', body: url })).text(); } };
 }
 
