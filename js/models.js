@@ -574,7 +574,7 @@ export const WEAPONS = {
   mace: { name: 'フランジメイス', desc: '放射状の刃（フランジ）を持つ鋼の槌。板金鎧に強く、盾と一緒に使える。', dmg: 56, range: 2.9, cd: 0.52, maxHits: 3, cone: 0.4, swing: 'over', shield: true, pierce: true, block: 0.15 },
   arming: { name: '片手剣と盾', desc: '十字鍔の片手剣とヒーターシールド。速く振れて、盾でしっかり守れる。', dmg: 38, range: 2.9, cd: 0.36, maxHits: 4, cone: 0.35, swing: 'diag', shield: true, block: 0.1 },
   bow: { name: '長弓', desc: 'イングランドの長弓（約1.8m）。左クリックで引き絞って放つ。矢は照準の先へ飛び、遠いほど山なりに落ちる。鎧を貫く鏃（ボドキン）。頭に当てれば一撃で倒す。近づかれると防ぎにくい。', dmg: 60, range: 2.2, cd: 0.95, maxHits: 1, cone: 0.5, swing: 'draw', bow: true, block: 0.6 },
-  lance: { name: 'ランス', desc: '騎乗突撃用の長槍。馬の速さがそのまま威力になり、全速力なら鎧ごと貫く。徒歩でも槍として使える。', dmg: 55, range: 5.4, cd: 0.68, maxHits: 4, pierce: true, cone: 0.75, swing: 'thrust', shield: true, lance: true, block: 0.15 },
+  lance: { name: 'ランス', desc: '騎乗突撃用の長槍。馬の速さがそのまま威力になり、全速力（Shift）で突けば敵の将でも一撃で落とせる。徒歩でも槍として使える。', dmg: 55, range: 5.4, cd: 0.68, maxHits: 4, pierce: true, cone: 0.75, swing: 'thrust', shield: true, lance: true, block: 0.15 },
   dual: { name: '双剣', desc: '左右の手に一振りずつ。右、左と途切れなく斬りつける手数の武器。身軽だが盾がなく、守りは薄い。', dmg: 33, range: 2.8, cd: 0.28, maxHits: 6, cone: 0.1, swing: 'dual', twin: true, spd: 1.1, block: 0.4 },
   katana: { name: '刀', desc: '反りのある片刃の刀。両手で握り、鋭い斬撃をすばやく繰り出す。斬ると35%の確率で出血させ、その一太刀は1.8倍の大ダメージ＋数秒かけて血が流れ続ける。鎧の薄い相手（弓兵や鎖・布の鎧）は深く斬る（×1.4）が、盾兵・大楯兵の厚い鎧には刃が通りにくい（×0.8）。', dmg: 45, range: 3.0, cd: 0.38, maxHits: 4, cone: 0.25, swing: 'kata', twoHand: true, cut: 1.4, bleed: 0.35, block: 0.35 },
   dagger: { name: '短剣', desc: '鎧の隙間を突くロンデル・ダガー。間合いは短いが、とても速く、足も速くなる。背中から刺すと威力が2.5倍。', dmg: 42, range: 2.3, cd: 0.22, maxHits: 2, cone: 0.35, swing: 'stab', pierce: true, back: 2.5, spd: 1.25, block: 0.6 },

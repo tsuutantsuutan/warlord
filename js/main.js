@@ -790,7 +790,7 @@ function heroTargets(h) {
 function heroAttack(h, given) {
   const W = h.W, hs = h.mounted && horses[h.team] ? Math.abs(horses[h.team].spd) : 0;
   const hits = given || heroTargets(h);
-  let mul = (1 + hs / 14); if (W.lance) mul = h.mounted ? 1.2 + hs / 3.2 : 1.0;
+  let mul = (1 + hs / 14); if (W.lance) mul = h.mounted ? 1.2 + hs / 2 + Math.max(0, hs - 12) * 0.6 : 1.0; // ランス：全速力（秒速18）なら将も一撃で落とせるほど。速いほど伸びる
   for (const [d, o] of hits) { const back = W.back && (Math.sin(o.face) * (o.x - h.x) + Math.cos(o.face) * (o.z - h.z)) / (d || 1) > 0.35 ? W.back : 1; // 短剣：背中を刺すと大きな傷
     dealDamage(h, o, W.dmg * mul * back * (0.85 + Math.random() * 0.3), false, W.pierce);
     if (o.type !== 'hero') { const k = (1.3 + hs * 0.08) / (d || 1); o.x += (o.x - h.x) * k * 0.6; o.z += (o.z - h.z) * k * 0.6; } }
