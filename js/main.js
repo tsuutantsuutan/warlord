@@ -233,8 +233,13 @@ const teamArmor = [], heroArmor = [], heroWpn = [];
 // ===== 状態 =====
 const ents = [], squads = [], arrows = [], msgs = [], heroes = [], guards = [], horses = [];
 let ME = 0, player = null, scene, camera, renderer, composer, zone = null;
+const aiNext = [];
 let running = false, ended = false, mapOpen = false, gameT = 0, aiTimer = 3, frameNo = 0;
 let phase = 'deploy', deployT = DEPLOY_T, spectate = false;
+// CPUの強さ：think=作戦を考え直す間隔(秒)、atk=与えるダメージ、def=受けるダメージ、mor=士気の減りやすさ、smart=盾壁・相性・集中攻撃などの工夫
+const DIFFS = { easy: { name: 'やさしい', think: 4.5, atk: 0.75, def: 1.15, mor: 1.3, smart: false }, normal: { name: 'ふつう', think: 1.8, atk: 1, def: 1, mor: 1, smart: true },
+  hard: { name: 'むずかしい', think: 1.2, atk: 1.15, def: 0.9, mor: 0.8, smart: true }, oni: { name: '鬼', think: 0.9, atk: 1.3, def: 0.78, mor: 0.6, smart: true } };
+let DIFF = 'normal', DFT = []; // DFT[軍] = その軍に効く強さ（人間の敵になるCPUだけ。人間と組む味方CPUは「ふつう」）
 const aiTeams = new Set(), human = new Set(), elim = [], place = [], ready = new Set();
 const selected = new Set();
 let yaw = 0, pitch = -0.08, thirdPerson = false; const keys = {};
@@ -340,7 +345,7 @@ class Squad {
   }
 }
 // 士気を削る（将が率いる隊は崩れにくい）
-function shake(s, v) { if (!s || s.mode === 'rout' || s.mode === 'flee') return; const h = s.members[0]; if (genNear(s.team, s.cx, s.cz)) v *= 0.65; if (s.mode === 'retreat') v *= 0.25; /* 命令での撤退は隊列を保って下がるので崩れにくい */ s.mor = Math.max(0, s.mor - v * (h && h.type === 'hero' && h.alive ? 0.4 : 1)); }
+function shake(s, v) { if (!s || s.mode === 'rout' || s.mode === 'flee') return; const h = s.members[0]; if (genNear(s.team, s.cx, s.cz)) v *= 0.65; if (s.mode === 'retreat') v *= 0.25; /* 命令での撤退は隊列を保って下がるので崩れにくい */ s.mor = Math.max(0, s.mor - v * (DFT[s.team] ? DFT[s.team].mor : 1) * (h && h.type === 'hero' && h.alive ? 0.4 : 1)); }
 function breakSquad(s) { // 士気が尽きた：逃げはしないが、攻撃も足も大きく鈍る
   if (s.broke) return; s.broke = true;
   teamLog(s.team, `第${s.num}隊(${s.T.name})の士気が尽きた！ 攻撃も足も鈍っている（将が近くに行くか、下げて休ませよう）`, '#f86');
@@ -425,7 +430,7 @@ function teamLog(t, text, c) { if (t === ME || t === -1) log(text, c); if (NET.m
 // ===== 効果音（WebAudio で合成） =====
 // ===== 戦闘 =====
 function dealDamage(a, b, base, ranged, pierce) {
-  if (!b.alive) return; let d = base; if (a.squad && a.type !== 'hero') d *= morAtk(a.squad); // 士気が低いと攻撃が弱い
+  if (!b.alive) return; let d = base * (DFT[a.team] ? DFT[a.team].atk : 1) * (DFT[b.team] ? DFT[b.team].def : 1); if (a.squad && a.type !== 'hero') d *= morAtk(a.squad); // 士気が低いと攻撃が弱い
   const amb = !!(a.squad && b.squad && gameT - a.squad.hidT < 10 && a.squad.mode !== 'flee'); // 見えていなかった隊からの奇襲
   if (amb && !ranged) d *= 1.3;
   if (!ranged) {
@@ -624,12 +629,13 @@ function aiThink(team) {
   let fx = obj.x - mx, fz = obj.z - mz; { const near = groups.reduce((b, g) => { const d = Math.hypot(g.x - mx, g.z - mz); return d < b[0] ? [d, g] : b; }, [90, null])[1]; if (near) { fx = near.x - mx; fz = near.z - mz; }
     const L = Math.hypot(fx, fz); if (L < 12) { fx = -F.b[0]; fz = -F.b[1]; } else { fx /= L; fz /= L; } }
   const lx = -fz, lz = fx, bx = -fx, bz = -fz, flip = lx * F.l[0] + lz * F.l[1] < 0 ? -1 : 1; // 横と後ろ（敵に向いたとき）。左右は開戦時と入れ替えない
+  const SM = (DFT[team] || DIFFS.normal).smart;
   const lim = v => clamp(v, -WALL + 4, WALL - 4), at = (l, d) => ({ x: lim(obj.x + lx * l * flip + bx * d), z: lim(obj.z + lz * l * flip + bz * d) });
   const sumNear = (x, z, r) => { let a = 0, b = 0; for (const s of mine) if (Math.hypot(s.cx - x, s.cz - z) < r) a += s._v; for (const g of groups) if (Math.hypot(g.x - x, g.z - z) < r) b += val(g); return [a, b]; };
   const h = heroes[team], g = guards[team], reach = st === 'attack' ? 1 : 0.6, used = new Map(); // used=その敵を狙っている隊の数
   for (const s of mine) if (s.aiT && mem.has(s.aiT) && s.mode === 'charge') used.set(s.aiT, (used.get(s.aiT) || 0) + 1);
   // 将に迫る敵へは、近い隊が引き返して守る
-  const guardDuty = new Map(); if (h.alive) { const th = groups.filter(q => q.type !== 'archer' && Math.hypot(q.x - h.x, q.z - h.z) < 34).sort((p, q) => Math.hypot(p.x - h.x, p.z - h.z) - Math.hypot(q.x - h.x, q.z - h.z)).slice(0, 2);
+  const guardDuty = new Map(); if (h.alive && SM) { const th = groups.filter(q => q.type !== 'archer' && Math.hypot(q.x - h.x, q.z - h.z) < 34).sort((p, q) => Math.hypot(p.x - h.x, p.z - h.z) - Math.hypot(q.x - h.x, q.z - h.z)).slice(0, 2);
     for (const t of th) { const c = line.filter(s => s.type !== 'archer' && !guardDuty.has(s) && Math.hypot(s.cx - t.x, s.cz - t.z) < 75 && s.engaged < 0.4).sort((p, q) => Math.hypot(p.cx - t.x, p.cz - t.z) - Math.hypot(q.cx - t.x, q.cz - t.z)).slice(0, 2); for (const s of c) guardDuty.set(s, t); } }
   // 予備隊：歩兵が4隊以上あれば、一番後ろの1隊を将のそばに残し、崩れそうな味方へ向かわせる
   const foot = line.filter(s => s.type !== 'archer' && s.type !== 'pavise'), reserve = foot.length >= 4 && !strong && st === 'attack' && groups.length ? foot.reduce((a, s) => s.home.d > a.home.d ? s : a) : null;
@@ -638,7 +644,7 @@ function aiThink(team) {
     if (s.wd && s.mode === 'retreat') { const ld = Math.hypot(s.cx - s.wd.x, s.cz - s.wd.z); if (ld > 14 && gameT - s.wdT < 6) continue; s.mode = 'hold'; s.wd = null; s.ax = s.tx = s.cx; s.az = s.tz = s.cz; }
     if (s.pending) continue;
     // 騎兵：乱戦で足が止まったら走り抜け、敵の横や後ろへ回ってから突撃し直す
-    if (s.type === 'cav' && s.mode === 'charge' && s.engaged > 0.25) { if (!s.chT) s.chT = gameT; else if (gameT - s.chT > 2.2) { s.chT = 0; const q = groups.reduce((b, k) => { const d = Math.hypot(k.x - s.cx, k.z - s.cz); return d < b[0] ? [d, k] : b; }, [60, null])[1];
+    if (SM && s.type === 'cav' && s.mode === 'charge' && s.engaged > 0.25) { if (!s.chT) s.chT = gameT; else if (gameT - s.chT > 2.2) { s.chT = 0; const q = groups.reduce((b, k) => { const d = Math.hypot(k.x - s.cx, k.z - s.cz); return d < b[0] ? [d, k] : b; }, [60, null])[1];
         if (q) { let best = null, bs = -1e9; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, px = lim(q.x + Math.sin(a) * 46), pz = lim(q.z + Math.cos(a) * 46); if (WM && wallAt(px, pz)) continue; let sc = -Math.cos(a - q.face) * 10 - Math.hypot(px - s.cx, pz - s.cz) * 0.25 + (-fx * Math.sin(a) - fz * Math.cos(a)) * 6; for (const k of groups) { const d = Math.hypot(k.x - px, k.z - pz); if (k !== q && d < 40) sc -= (40 - d) * (k.type === 'spear' ? 1.2 : 0.6); } if (sc > bs) { bs = sc; best = [px, pz]; } }
           if (best) { s.wd = { x: best[0], z: best[1], face: Math.atan2(q.x - best[0], q.z - best[1]) }; s.wdT = gameT; s.mode = 'retreat'; s.aiT = null; s.ax = s.cx; s.az = s.cz; continue; } } } }
     else s.chT = 0;
@@ -647,13 +653,14 @@ function aiThink(team) {
     // 狙う敵を点数で選ぶ
     const pick1 = base => { let best = null, bs = 0; for (const q of groups) { const dx = s.cx - q.x, dz = s.cz - q.z, d = Math.hypot(dx, dz) || 1, f = (Math.sin(q.face) * dx + Math.cos(q.face) * dz) / d; let sc = base * reach - d + (f < -0.3 ? 22 : f < 0.35 ? 11 : 0); // 背中・横を向いている敵は狙い目
         const form = q.s && q.s.form;
+        if (!SM) { if (sc > bs) { bs = sc; best = q; } continue; } // やさしい：近い敵へ向かうだけ
         if (s.type === 'cav') sc += q.type === 'archer' ? 45 : q.type === 'hero' ? 40 : q.type === 'spear' ? -60 : q.type === 'pavise' || form === 'shieldwall' || form === 'block' ? -35 : q.type === 'cav' ? 5 : 12;
         else if (s.type === 'spear') sc += q.type === 'cav' ? 35 : 0; else sc += q.type === 'archer' ? 15 : q.type === 'spear' ? 10 : q.type === 'hero' ? 25 : 0;
         if (q.s && q.s.mor < 35) sc += 16; sc += Math.min(2, used.get(keyOf(q)) || 0) * 10; // 弱った敵・味方が攻めている敵に集中する
         const [a, b] = sumNear(q.x, q.z, 45); if (b > a * 1.8 && !strong) sc -= 40; // 数で大きく負ける所へばらばらに突っ込まない
         if (sc > bs) { bs = sc; best = q; } } return best; };
     const hp = at(s.home.lx, s.home.d); let o, tgt = null;
-    const charge = q => { tgt = keyOf(q); return { x: q.x, z: q.z, mode: 'charge', form: s.type === 'cav' ? 'wedge' : TYPES[s.type].shield && nd < 30 ? 'shieldwall' : 'line' }; }; // 盾のある隊は、ぶつかる前に盾壁を組む
+    const charge = q => { tgt = keyOf(q); return { x: q.x, z: q.z, mode: 'charge', form: s.type === 'cav' ? 'wedge' : SM && TYPES[s.type].shield && nd < 30 ? 'shieldwall' : 'line' }; }; // 盾のある隊は、ぶつかる前に盾壁を組む
     if (guardDuty.has(s)) o = charge(guardDuty.get(s));
     else if (s.type === 'cav') {
       const q = pick1(125);
@@ -668,7 +675,7 @@ function aiThink(team) {
       o = q ? charge(q) : near && nd < 22 ? charge(near) : { x: lim(h.x + fx * 14), z: lim(h.z + fz * 14), mode: 'move', form: 'line' };
     } else {
       const q = pick1(strong ? 75 : 55);
-      if (s.type === 'spear' && cavG && cavD < 60 && cavD > 12 && !(melee && melee.type !== 'cav' && md < 22)) o = { x: s.ax, z: s.az, mode: 'hold', form: 'block', face: Math.atan2(cavG.x - s.cx, cavG.z - s.cz) }; // 騎兵が来たら槍ぶすま
+      if (SM && s.type === 'spear' && cavG && cavD < 60 && cavD > 12 && !(melee && melee.type !== 'cav' && md < 22)) o = { x: s.ax, z: s.az, mode: 'hold', form: 'block', face: Math.atan2(cavG.x - s.cx, cavG.z - s.cz) }; // 騎兵が来たら槍ぶすま
       else if (q) o = charge(q); else if (near && nd < 20) o = charge(near);
       else { const shot = arcD < 85 && md > 45, wide = shot && (s.type === 'inf' || s.type === 'spear'); o = { ...hp, mode: 'move', form: wide ? 'loose' : shot && s.T.armor && Math.hypot(hp.x - s.ax, hp.z - s.az) < 14 ? 'shieldwall' : 'line' }; } // 矢の中を進むときは散開、構えるときは盾壁
     }
@@ -2007,7 +2014,7 @@ function step(dt) {
   const _p3 = performance.now(); updatePlayer(dt);
   for (const h of heroes) if (h.alive && !h.squad && gameT - h.lastHurt > 5 && h.hp < h.T.hp) h.hp = Math.min(h.T.hp, h.hp + 10 * dt);
   updateArrows(dt); updateMsgs(dt);
-  aiTimer -= dt; if (aiTimer <= 0) { aiTimer = 1.8; for (const t of aiTeams) aiThink(t); }
+  aiTimer -= dt; if (aiTimer <= 0) { aiTimer = 0.3; for (const t of aiTeams) { const D = DFT[t] || DIFFS.normal; if (!(gameT < (aiNext[t] || 0))) { aiNext[t] = gameT + D.think; aiThink(t); } } }
   moraleTick(dt); objectives(dt);
   if (TEST) { const S = window._sprof || (window._sprof = { grid: 0, sq: 0, ents: 0, rest: 0, n: 0 }), _p4 = performance.now(); S.grid += _p1 - _p0; S.sq += _p2 - _p1; S.ents += _p3 - _p2; S.rest += _p4 - _p3; S.n++; }
 }
@@ -2039,7 +2046,7 @@ function startGame(cfg) {
   NET.players = players; players.forEach((id, t) => NET.teamOf.set(id, t));
   TEAM_A = [...Array(NT).keys()].map(t => t * Math.PI * 2 / NT); SIDE = [...Array(NT).keys()]; TEAM_OFF = []; ZW = [];
   COOP = !!cfg.coop; ODDS = COOP ? clamp(+cfg.odds || 1, 1, 3) : 1;
-  RULE = cfg.rule === 'loss' ? 'loss' : 'gen'; CMDGEN = !!cfg.cmd; startN = []; todOfs = cfg.tod || 0; todPrev = ''; gameT = 0; setTod(); aiMem.length = 0;
+  RULE = cfg.rule === 'loss' ? 'loss' : 'gen'; CMDGEN = !!cfg.cmd; startN = []; DIFF = DIFFS[cfg.diff] ? cfg.diff : 'normal'; aiNext.length = 0; todOfs = cfg.tod || 0; todPrev = ''; gameT = 0; setTod(); aiMem.length = 0;
   if (COOP) { // 協力戦：味方の軍を北側に横並び、敵の軍を南側に横並び
     const A = clamp(cfg.allies | 0 || 1, 1, NT - 1);
     for (let t = 0; t < NT; t++) { const mine = t < A, k = mine ? A : NT - A, i = mine ? t : t - A, w = k === 1 ? 125 : (250 - 14 * (k - 1)) / k / 2;
@@ -2051,6 +2058,8 @@ function startGame(cfg) {
   if (MAP === 'mountain' && SIZE > 6) { SIZE = 6; log('山岳の谷は狭いので、規模は総力戦までにした', '#fa8'); }
   { const est = [...Array(NT).keys()].reduce((a, t) => a + armyMul(t), 0) * 190; BIG = est > 4000; HUGE = est > 14000; LOADK = HUGE ? 3 : BIG ? 2 : 1; } // 兵が4000人／1.4万人を超える戦い
   for (let t = 0; t < NT; t++) { const isHuman = t < players.length && !(los[t] && los[t].cpu); if (isHuman) human.add(t); else aiTeams.add(t); spawnArmy(t, los[t], !isHuman); }
+  DFT = []; for (let t = 0; t < NT; t++) if (aiTeams.has(t) && ![...human].some(u => ally(u, t))) DFT[t] = DIFFS[DIFF];
+  if (TEST && params.get('d0')) { DFT[0] = DIFFS[params.get('d0')]; DFT[1] = DIFFS.normal; } // 確認用：青軍に指定の強さ、赤軍は「ふつう」
   // 大軍：壁の外へはみ出した部隊は内側へ寄せる
   if (BIG) for (const s of squads) { let ox = 0, oz = 0; for (const m of s.members) { const ex = Math.abs(m.x) - (WALL - 4), ez = Math.abs(m.z) - (WALL - 4); if (ex > Math.abs(ox)) ox = ex * Math.sign(m.x); if (ez > Math.abs(oz)) oz = ez * Math.sign(m.z); }
     if (ox || oz) { s.ax -= ox + Math.sign(ox) * 2; s.az -= oz + Math.sign(oz) * 2; s.tx = s.ax; s.tz = s.az; s.snap(); } }
@@ -2068,6 +2077,7 @@ function startGame(cfg) {
   if (RULE === 'loss') log('勝敗：兵の8割以上を失った軍は総崩れで敗退（将が討たれても敗退）。援軍は来ない。上の軍名の横の％が兵の残り', '#fd8');
   if (CMDGEN) log('将は指揮に専念：武器を持たず戦えない・打たれ弱い・歩くと足が遅い（馬には乗れる）。兵の動かし方で勝負', '#fd8');
   if (COOP) log(`協力戦：${SIDE.slice(0, NT).filter(x => x === 0).length}軍 対 ${SIDE.slice(0, NT).filter(x => x !== 0).length}軍${ODDS > 1 ? `　敵の兵力は${ODDS}倍。正面からでは勝てない。森の伏兵・側面や背後への突撃・敵将の首で崩せ` : ''}`, '#fd8');
+  if (DFT.some(Boolean)) log(`CPUの強さ：${DIFFS[DIFF].name}`, DIFF === 'oni' ? '#f86' : DIFF === 'hard' ? '#fb8' : '#cde');
   for (let t = 0; t < NT; t++) if (t !== ME) log(`${TEAM_NAME[t]}軍${COOP ? (ally(t, ME) ? '【味方】' : '【敵】') : ''}${aiTeams.has(t) ? '（CPU）' : ''}：${ARMORS[teamArmor[t]].name}　将：${ARMORS[heroArmor[t]].name}・${WEAPONS[heroWpn[t]].name}`, TEAM_CSS[t]);
   if (TEST && params.has('fight')) startBattle(); else openMap(true);
   if (!TEST && !mapOpen) { try { $('gl').requestPointerLock()?.catch?.(() => {}); } catch (e) {} }
@@ -2215,7 +2225,7 @@ function setupMenu() {
   $('maps').innerHTML = Object.entries(MAPS).map(([k, m], i) => `<div class="opt ${i === 0 ? 'on' : ''}" data-map="${k}">${m.name}</div>`).join('');
   $('qual').querySelectorAll('.opt').forEach(o => o.classList.toggle('on', o.dataset.q === (LO.q || 'auto')));
   $('qual').addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o) return; LO.q = o.dataset.q; saveLO(); $('qual').querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === o)); });
-  for (const g of ['maps', 'sizes', 'teams', 'kinds', 'allies', 'foes', 'odds', 'rules', 'roles']) $(g).addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o || o.classList.contains('dis')) return; $(g).querySelectorAll('.opt').forEach(x => x.classList.remove('on')); o.classList.add('on'); syncTeamOpts(); renderComp(); });
+  for (const g of ['maps', 'sizes', 'teams', 'kinds', 'allies', 'foes', 'odds', 'rules', 'roles', 'diffs']) $(g).addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o || o.classList.contains('dis')) return; $(g).querySelectorAll('.opt').forEach(x => x.classList.remove('on')); o.classList.add('on'); syncTeamOpts(); renderComp(); });
   $('modes').addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) setMode(o.dataset.mode); });
   $('tabs').addEventListener('click', e => { const o = e.target.closest('.tab'); if (o) showTab(o.dataset.p); });
   // 武具：選ぶ欄にカーソルを合わせると、天幕の中のその場所が映る（鎧＝あなたの将、武器＝武器置き、自軍の兵＝入口の衛兵）
@@ -2336,7 +2346,7 @@ const PSE = {
 };
 function onGo() {
   const map = document.querySelector('#maps .on').dataset.map, size = SIZE_SEL(), coop = COOP_SEL(), allies = SELV('allies', 'n', 1), odds = SELV('odds', 'x', 1);
-  const nt = coop ? allies + SELV('foes', 'n', 1) : NT_SEL(), cc = { ...(coop ? { coop: 1, allies, odds } : {}), rule: document.querySelector('#rules .on')?.dataset.r || 'gen', cmd: SELV('roles', 'c', 0) };
+  const nt = coop ? allies + SELV('foes', 'n', 1) : NT_SEL(), cc = { ...(coop ? { coop: 1, allies, odds } : {}), rule: document.querySelector('#rules .on')?.dataset.r || 'gen', cmd: SELV('roles', 'c', 0), diff: document.querySelector('#diffs .on')?.dataset.d || 'normal' };
   const mode = document.querySelector('#modes .on').dataset.mode;
   if (mode === 'solo') return startGame({ map, size, nt, mode: 'solo', ...cc });
   if (!NET.isHost) return;
@@ -2360,7 +2370,7 @@ function setMode(m) {
 setupMenu();
 if (TEST && params.get('kind')) document.querySelector(`#kinds [data-k=${params.get('kind')}]`)?.click();
 if (params.get('room')) { setMode('online'); $('room').value = params.get('room'); joinRoom(); }
-else if (TEST && params.get('map')) { if (params.get('lo')) Object.assign(LO, JSON.parse(params.get('lo'))); startGame({ map: params.get('map'), size: +(params.get('size') || 2), nt: +(params.get('nt') || 2), mode: 'solo', rule: params.get('rule') || 'gen', cmd: +(params.get('cmd') || 0), tod: params.get('night') ? 150 : +(params.get('tod') || 0), coop: params.has('coop'), allies: +params.get('coop') || 1, odds: +(params.get('odds') || 1) }); }
+else if (TEST && params.get('map')) { if (params.get('lo')) Object.assign(LO, JSON.parse(params.get('lo'))); startGame({ map: params.get('map'), size: +(params.get('size') || 2), nt: +(params.get('nt') || 2), mode: 'solo', rule: params.get('rule') || 'gen', diff: params.get('diff') || 'normal', cmd: +(params.get('cmd') || 0), tod: params.get('night') ? 150 : +(params.get('tod') || 0), coop: params.has('coop'), allies: +params.get('coop') || 1, odds: +(params.get('odds') || 1) }); }
 else if (TEST && params.get('armory')) showTab('armory');
 else if (TEST && params.get('tab')) showTab(params.get('tab'));
 window.WARLORD = { PSE, get PV() { return PV; }, get COUNCIL() { return COUNCIL; }, renderArmory, rebuildPreview, pvFrame, LO };
