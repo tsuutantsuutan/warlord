@@ -27,7 +27,7 @@ const TYPES = {
   spear: { name: '槍兵', label: '槍', hp: 40, dmg: 7, range: 2.9, cd: 1.1, speed: 3.9, n: 24, sp: 1.3, vsCav: 2.6, rad: 0.38, wpn: 'spear', d: '長槍。騎兵にとても強い' },
   archer: { name: '弓兵', label: '弓', hp: 28, dmg: 3, range: 1.7, cd: 1.0, speed: 4.3, n: 20, sp: 1.7, shoot: 70, shootCd: 2.8, arrowDmg: 8, rad: 0.38, wpn: 'bow', light: true, d: '遠くから矢を射る。近づかれると弱い' },
   cav: { name: '騎兵', label: '騎', hp: 70, dmg: 12, range: 2.6, cd: 1.0, speed: 14, n: 12, sp: 2.8, mounted: true, charge: 2.6, rad: 0.85, wpn: 'lance', shield: 'set', d: 'ランスで突撃。速くて強いが数が少ない' },
-  samurai: { name: '侍', label: '侍', hp: 78, dmg: 13, range: 2.4, cd: 0.75, speed: 4.9, n: 16, sp: 1.5, rad: 0.4, wpn: 'katana', armorId: 'samurai', cut: 1.4, d: '侍の鎧と刀の精鋭。速い斬撃で鎧の薄い兵を斬り伏せる。盾はなく、盾兵・大楯兵の厚い守りは少し苦手' },
+  samurai: { name: '侍', label: '侍', hp: 78, dmg: 13, range: 2.4, cd: 0.75, speed: 4.9, n: 16, sp: 1.5, rad: 0.4, wpn: 'katana', armorId: 'samurai', cut: 1.4, bleed: 0.15, d: '侍の鎧と刀の精鋭。速い斬撃で鎧の薄い兵を斬り伏せ、ときどき出血させて大きな傷を負わせる。盾はなく、盾兵・大楯兵の厚い守りは少し苦手' },
   guard: { name: '親衛隊', label: '衛', hp: 70, dmg: 11, range: 2.2, cd: 0.9, speed: 5.2, n: 12, sp: 1.5, rad: 0.4, wpn: 'poleaxe', d: 'ポールアックスの精鋭。少数だが強い' },
   hero: { name: '将', label: '将', hp: 500, dmg: 30, range: 3.0, cd: 0.55, speed: 5.5, n: 0, rad: 0.45 },
 };
@@ -438,9 +438,10 @@ function teamLog(t, text, c) { if (t === ME || t === -1) log(text, c); if (NET.m
 
 // ===== 効果音（WebAudio で合成） =====
 // ===== 戦闘 =====
-function dealDamage(a, b, base, ranged, pierce) {
-  if (!b.alive) return; let d = base * (DFT[a.team] ? DFT[a.team].atk : 1) * (DFT[b.team] ? DFT[b.team].def : 1); if (a.squad && a.type !== 'hero') d *= morAtk(a.squad); // 士気が低いと攻撃が弱い
-  const amb = !!(a.squad && b.squad && gameT - a.squad.hidT < 10 && a.squad.mode !== 'flee'); // 見えていなかった隊からの奇襲
+function dealDamage(a, b, base, ranged, pierce, raw) {
+  if (!b.alive) return; const fx = Math.sin(b.face), fz = Math.cos(b.face), dx = a.x - b.x, dz = a.z - b.z, Ln = Math.hypot(dx, dz) || 1, front = (fx * dx + fz * dz) / Ln > 0.35;
+  let parried = false, bled = false, d = base; const amb = !raw && !!(a.squad && b.squad && gameT - a.squad.hidT < 10 && a.squad.mode !== 'flee'); // 見えていなかった隊からの奇襲
+  if (!raw) { d = base * (DFT[a.team] ? DFT[a.team].atk : 1) * (DFT[b.team] ? DFT[b.team].def : 1); if (a.squad && a.type !== 'hero') d *= morAtk(a.squad); // 士気が低いと攻撃が弱い
   if (amb && !ranged) d *= 1.3;
   if (!ranged) {
     if ((b.type === 'cav' || b.mounted) && a.T.vsCav) d *= a.T.vsCav;
@@ -450,10 +451,8 @@ function dealDamage(a, b, base, ranged, pierce) {
     const cut = a.type === 'hero' ? a.W && a.W.cut : a.T.cut; // 刀：鎧の薄い相手は深く斬り、板金鎧には通りにくい
     if (cut) d *= b.T.armor ? 0.8 : b.T.light || (b.def || 1) >= 0.7 ? cut : 1;
   }
-  const fx = Math.sin(b.face), fz = Math.cos(b.face), dx = a.x - b.x, dz = a.z - b.z, Ln = Math.hypot(dx, dz) || 1, front = (fx * dx + fz * dz) / Ln > 0.35;
   const bform = b.squad && b.type !== 'hero' ? b.squad.form : null;
   if (ranged && bform === 'loose') d *= 0.5;
-  let parried = false;
   if (front) {
     if (b.T.armor && !pierce) d *= ranged ? 0.15 : 0.45;
     if (b.T.big) { d *= ranged ? 0.4 : 0.75; if (a.T && a.T.charge) d *= 0.5; }
@@ -464,19 +463,31 @@ function dealDamage(a, b, base, ranged, pierce) {
   }
   const df = b.def || 1; d *= pierce ? 1 - (1 - df) * 0.35 : df;
   if (b.type === 'hero' && b.W && b.W.cmd) d *= 1.6; // 戦えない将は打たれ弱い
+  const bc = ranged ? 0 : a.type === 'hero' ? a.W && a.W.bleed : a.T && a.T.bleed; // 刀：一定の確率で出血（その一太刀は大ダメージ＋しばらく血が流れる）
+  if (bc && !parried && d > 2 && Math.random() < bc) { bled = true; d *= 1.8; addBleed(a, b, d * 0.5); }
+  }
   b.hp -= d;
   const BS = b.squad; if (BS && b.type !== 'hero' && phase === 'battle') { // 士気：横や後ろから、突撃、将の斬り込み、奇襲、損害で下がる
     let m = ranged ? 0.12 : 0; if (!front && !ranged) m += d * 0.06; if (!ranged && a.T && a.T.charge && a.spd > 6) m += 1.2; if (a.type === 'hero' && !ranged) m += 0.6;
     if (b.hp <= 0) m += 100 / BS.full * (front ? 1 : 1.6);
     if (amb && gameT > BS.ambT) { BS.ambT = gameT + 25; m += 35; teamLog(b.team, `伏兵だ！ 第${BS.num}隊(${BS.T.name})が奇襲を受けた`, '#f86'); teamLog(a.team, `奇襲成功！ 敵の${BS.T.name}が浮き足立った`, '#fd8'); }
     if (m) shake(BS, m); }
+  if (raw) { if (b.hp <= 0) { b.hp = 0; b.alive = false; b.target = null; b.deadT = 0; if (b.h) { b.h.alive = false; b.h.deadT = 0; b.mounted = false; } if (a.type === 'hero') a.kills++; if (b.type === 'hero') { b.killer = a.team ?? -1; b.mounted = false; } } if (b === player) hurtFx(d * 2); return; }
   if (!parried && d > 2) { b.hitAge = 0; b.hitSide = (fx * dz - fz * dx) > 0 ? 1 : -1; }
   if (b.type === 'hero') { b.lastHurt = gameT; if (b === player) { hurtFx(d); CAM.shake = Math.min(0.6, CAM.shake + d / 60); } }
-  if (a === player && !ranged) { CAM.hitstop = Math.max(CAM.hitstop, d > 30 ? 0.085 : 0.05); CAM.kick = Math.min(1, CAM.kick + 0.5); }
+  if (a === player && !ranged) { CAM.hitstop = Math.max(CAM.hitstop, bled ? 0.12 : d > 30 ? 0.085 : 0.05); CAM.kick = Math.min(1, CAM.kick + (bled ? 0.8 : 0.5)); if (bled) bleedMark(); }
+  if (bled && Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < 60) FX.spark(b.x - dx / Ln * 0.3, b.y + (b.mounted ? 2.1 : 1.25), b.z - dz / Ln * 0.3, 18, BLOOD);
   if (Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < 60) { FX.spark(b.x - dx / Ln * 0.3, b.y + (b.mounted ? 2.1 : 1.25), b.z - dz / Ln * 0.3, ranged ? 3 : parried ? 12 : 7); SFX.hit(b.x, b.y, b.z, ranged ? (b.T.armor || (b.def || 1) < 0.8 ? 'ting' : 'arrow') : parried ? 'wood' : (b.T.armor || (b.def || 1) < 0.8 || b.type === 'hero') ? (Math.random() < 0.35 ? 'clang' : 'clank') : 'flesh', d > 25); if (false) SFX.thud(b.x, b.z, 0.5); }
   if (b.hp <= 0) { if (Math.random() < 0.4) SFX.grunt(b.x, b.y, b.z, b.type === 'archer'); b.hp = 0; b.alive = false; b.target = null; b.deadT = 0; if (b.h) { b.h.alive = false; b.h.deadT = 0; b.mounted = false; } if (a.type === 'hero') a.kills++;
     if (b.type === 'hero') { b.killer = a.team ?? -1; if (b.mounted) { b.mounted = false; } } }
 }
+// 出血：3秒かけて total のダメージを0.5秒ごとに与える。重ねがけは長いほう・多いほうに更新
+const bleeds = [], BLOOD = [0.9, 0.06, 0.04];
+function addBleed(a, b, total) { const o = bleeds.find(q => q.b === b); if (o) { o.left = Math.max(o.left, total); o.t = 3; o.a = a; return; } bleeds.push({ a, b, left: total, t: 3, tick: 0.5 }); }
+function tickBleed(dt) { for (let i = bleeds.length - 1; i >= 0; i--) { const q = bleeds[i]; if (!q.b.alive) { bleeds.splice(i, 1); continue; } q.tick -= dt; q.t -= dt;
+  if (q.tick <= 0) { q.tick += 0.5; const n = Math.max(1, Math.round(q.t / 0.5) + 1), d = q.left / n; q.left -= d; dealDamage(q.a, q.b, d, true, true, true); if (Math.hypot(q.b.x - camera.position.x, q.b.z - camera.position.z) < 50) FX.spark(q.b.x, q.b.y + (q.b.mounted ? 1.9 : 1.1), q.b.z, 4, BLOOD); }
+  if (q.t <= 0 || q.left <= 0.05) bleeds.splice(i, 1); } }
+function bleedMark() { const el = $('bleedm'); if (!el) return; el.style.transition = 'none'; el.style.opacity = 1; el.style.transform = 'translate(-50%,-50%) scale(1.25)'; requestAnimationFrame(() => { el.style.transition = 'opacity .5s .25s, transform .25s'; el.style.opacity = 0; el.style.transform = 'translate(-50%,-50%) scale(1)'; }); }
 function hurtFx(d) { $('dmg').style.boxShadow = `inset 0 0 160px rgba(160,0,0,${clamp(d / 25, 0.25, 0.85)})`; }
 function fireArrow(e, t) {
   const sy = e.y + 1.5, tx = t.x + (Math.random() - 0.5) * 3.5, tz = t.z + (Math.random() - 0.5) * 3.5, ty = H(tx, tz) + 1;
@@ -1040,7 +1051,7 @@ const FX = {
   dust(x, y, z, k = 1) { if (QS.potato) return; const L = this.d.list; if (L.length >= this.d.n) L.splice(0, 8); const c = this.dc, v = 0.9 + Math.random() * 0.2;
     L.push({ x: x + (Math.random() - 0.5) * 0.6, y: y + 0.1, z: z + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 1.4 * k + 0.35, vy: (0.25 + Math.random() * 0.5) * k, vz: (Math.random() - 0.5) * 1.4 * k + 0.15, drag: 1.4,
       life: 0, max: (2.2 + Math.random() * 2) * (0.6 + k * 0.4), size: 0.8 + k * 0.9, grow: 1.1 + k * 0.6, c: [c[0] * v, c[1] * v, c[2] * v], a: 0.3 + k * 0.2, seed: Math.random() }); },
-  spark(x, y, z, n) { const L = this.s.list; for (let i = 0; i < n; i++) { if (L.length >= this.s.n) L.shift(); L.push({ x, y, z, vx: (Math.random() - 0.5) * 5, vy: Math.random() * 4, vz: (Math.random() - 0.5) * 5, life: 0, max: 0.2 + Math.random() * 0.25, size: 0.09, c: [1, 0.75, 0.35], a: 1, grav: 9 }); } },
+  spark(x, y, z, n, c) { const L = this.s.list; for (let i = 0; i < n; i++) { if (L.length >= this.s.n) L.shift(); L.push({ x, y, z, vx: (Math.random() - 0.5) * 5, vy: Math.random() * 4, vz: (Math.random() - 0.5) * 5, life: 0, max: 0.2 + Math.random() * 0.25 + (c ? 0.2 : 0), size: c ? 0.11 : 0.09, c: c || [1, 0.75, 0.35], a: 1, grav: 9 }); } },
   update(dt) {
     for (const P of [this.d, this.s]) { const L = P.list; let j = 0;
       for (let i = 0; i < L.length; i++) { const p = L[i]; p.life += dt; if (p.life > p.max) continue; p.vy -= (p.grav || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; L[j++] = p;
@@ -2045,7 +2056,7 @@ function beginBattleLocal() {
 function step(dt) {
   if (phase === 'deploy') { deployTick(dt, false); buildGrid(); updatePlayer(dt); for (let t = 0; t < NT; t++) { const h = heroes[t]; if (h !== player && !h.squad) { advanceWalk(h, dt); if (horses[t]) advanceHorse(horses[t], dt); } } return; }
   gameT += dt; setTod(); stepNo++; const _p0 = performance.now(); buildGrid(); const _p1 = performance.now();
-  for (const s of squads) s.update(dt); foeGaps(); const _p2 = performance.now();
+  for (const s of squads) s.update(dt); foeGaps(); tickBleed(dt); const _p2 = performance.now();
   for (const e of ents) { if (!e.alive) continue; if (e.type === 'hero' && !e.squad) { if (e !== player) { e.anim = Math.max(0, e.anim - dt); e.cd -= dt; if (e.hitAt > 0) { e.hitAt -= dt; if (e.hitAt <= 0 && !e.W.bow) heroAttack(e); } advanceWalk(e, dt); const hh = horses[e.team]; if (hh) advanceHorse(hh, dt); } continue; }
     let edt = dt; // 大軍：敵から遠く、カメラからも遠い部隊の兵は数フレームに1回まとめて動かす
     if (LOADK > 1 && e.squad && !e.target && e.squad.mode !== 'flee' && (e.x - camera.position.x) ** 2 + (e.z - camera.position.z) ** 2 > 3600) { if ((stepNo + e.id) % LOADK) continue; edt = dt * LOADK; }
@@ -2183,7 +2194,7 @@ function renderArmory() {
   const A = ARMORS[PV && PV.mode === 'army' ? LO.army : LO.self], W = WEAPONS[LO.wpn];
   $('desc').innerHTML = PV && PV.mode === 'army'
     ? `<h3>自軍：${A.name}<small>${A.era}</small></h3><p>${A.desc}</p><p class="stat">被ダメージ ×${A.def}　移動 ×${A.spd}</p>`
-    : `<h3>${A.name}<small>${A.era}</small></h3><p>${A.desc}</p><p class="stat">被ダメージ ×${A.def}　移動 ×${A.spd}</p><h3>${W.name}</h3><p>${W.desc}</p><p class="stat">威力 ${W.dmg}　間合い ${W.range}m　振り ${W.cd}秒　最大 ${W.maxHits}人${W.shield ? '　盾あり' : ''}${W.twin ? '　二刀流' : ''}${W.back ? `　背後から ×${W.back}` : ''}${W.spd ? `　足の速さ ×${W.spd}` : ''}</p>`;
+    : `<h3>${A.name}<small>${A.era}</small></h3><p>${A.desc}</p><p class="stat">被ダメージ ×${A.def}　移動 ×${A.spd}</p><h3>${W.name}</h3><p>${W.desc}</p><p class="stat">威力 ${W.dmg}　間合い ${W.range}m　振り ${W.cd}秒　最大 ${W.maxHits}人${W.shield ? '　盾あり' : ''}${W.twin ? '　二刀流' : ''}${W.back ? `　背後から ×${W.back}` : ''}${W.bleed ? `　出血 ${Math.round(W.bleed * 100)}%` : ''}${W.spd ? `　足の速さ ×${W.spd}` : ''}</p>`;
 }
 function renderComp() {
   const mul = menuMul(true); let tot = 0;

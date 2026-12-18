@@ -569,15 +569,15 @@ function bladeShape(w, len, tipLen) { const s = new THREE.Shape(); s.moveTo(-w /
 function addAlongZ(gb, geo, z, mat) { gb.add(X(geo, [0, 0, z], [Math.PI / 2, 0, 0]), mat); }
 export const WEAPONS = {
   glaive: { name: '偃月矛', desc: '長さ約3.2m。反り返った大刃の背に二つの棘、渦巻きを彫った青銅の口金、赤漆の太い柄。広く薙ぎ払い、一度に大勢を斬る。重いぶん振りは遅い。', dmg: 42, range: 4.75, cd: 0.95, maxHits: 8, cone: 0.0, swing: 'sweep', twoHand: true, block: 0.4 },
-  longsword: { name: 'ロングソード', desc: '両手持ちの長剣（15世紀ドイツ型）。速さと威力のバランスが良い。', dmg: 32, range: 3.0, cd: 0.55, maxHits: 4, cone: 0.3, swing: 'diag', twoHand: true, block: 0.35 },
-  poleaxe: { name: 'ポールアックス', desc: '斧・槌・突き刃を一本にした騎士の長柄武器。鎧ごと叩き割る（盾と鎧の守りを無視しやすい）。', dmg: 58, range: 3.4, cd: 1.0, maxHits: 2, cone: 0.5, swing: 'over', twoHand: true, pierce: true, block: 0.4 },
-  mace: { name: 'フランジメイス', desc: '放射状の刃（フランジ）を持つ鋼の槌。板金鎧に強く、盾と一緒に使える。', dmg: 38, range: 2.6, cd: 0.62, maxHits: 2, cone: 0.4, swing: 'over', shield: true, pierce: true, block: 0.15 },
-  arming: { name: '片手剣と盾', desc: '十字鍔の片手剣とヒーターシールド。速く振れて、盾でしっかり守れる。', dmg: 26, range: 2.7, cd: 0.42, maxHits: 3, cone: 0.35, swing: 'diag', shield: true, block: 0.12 },
+  longsword: { name: 'ロングソード', desc: '両手持ちの長剣（15世紀ドイツ型）。速さと威力のバランスが良い。', dmg: 40, range: 3.1, cd: 0.5, maxHits: 5, cone: 0.3, swing: 'diag', twoHand: true, block: 0.35 },
+  poleaxe: { name: 'ポールアックス', desc: '斧・槌・突き刃を一本にした騎士の長柄武器。鎧ごと叩き割る（盾と鎧の守りを無視しやすい）。', dmg: 70, range: 3.5, cd: 0.9, maxHits: 3, cone: 0.5, swing: 'over', twoHand: true, pierce: true, block: 0.4 },
+  mace: { name: 'フランジメイス', desc: '放射状の刃（フランジ）を持つ鋼の槌。板金鎧に強く、盾と一緒に使える。', dmg: 46, range: 2.7, cd: 0.56, maxHits: 2, cone: 0.4, swing: 'over', shield: true, pierce: true, block: 0.15 },
+  arming: { name: '片手剣と盾', desc: '十字鍔の片手剣とヒーターシールド。速く振れて、盾でしっかり守れる。', dmg: 32, range: 2.8, cd: 0.38, maxHits: 3, cone: 0.35, swing: 'diag', shield: true, block: 0.1 },
   bow: { name: '長弓', desc: 'イングランドの長弓（約1.8m）。左クリックで引き絞って放つ。矢は照準の先へ飛び、遠いほど山なりに落ちる。鎧を貫く鏃（ボドキン）。頭に当てれば一撃で倒す。近づかれると防ぎにくい。', dmg: 60, range: 2.2, cd: 0.95, maxHits: 1, cone: 0.5, swing: 'draw', bow: true, block: 0.6 },
-  lance: { name: 'ランス', desc: '騎乗突撃用の長槍。馬の速さがそのまま威力になり、全速力なら鎧ごと貫く。徒歩でも槍として使える。', dmg: 38, range: 4.9, cd: 0.8, maxHits: 3, pierce: true, cone: 0.75, swing: 'thrust', shield: true, lance: true, block: 0.15 },
-  dual: { name: '双剣', desc: '左右の手に一振りずつ。右、左と途切れなく斬りつける手数の武器。身軽だが盾がなく、守りは薄い。', dmg: 23, range: 2.6, cd: 0.32, maxHits: 4, cone: 0.1, swing: 'dual', twin: true, spd: 1.1, block: 0.4 },
-  katana: { name: '刀', desc: '反りのある片刃の刀。両手で握り、鋭い斬撃をすばやく繰り出す。鎧の薄い相手（弓兵や鎖・布の鎧）は深く斬る（×1.4）が、盾兵・大楯兵の厚い鎧には刃が通りにくい（×0.8）。', dmg: 33, range: 2.8, cd: 0.42, maxHits: 3, cone: 0.25, swing: 'kata', twoHand: true, cut: 1.4, block: 0.35 },
-  dagger: { name: '短剣', desc: '鎧の隙間を突くロンデル・ダガー。間合いは短いが、とても速く、足も速くなる。背中から刺すと威力が2.5倍。', dmg: 27, range: 2.0, cd: 0.26, maxHits: 1, cone: 0.35, swing: 'stab', pierce: true, back: 2.5, spd: 1.25, block: 0.6 },
+  lance: { name: 'ランス', desc: '騎乗突撃用の長槍。馬の速さがそのまま威力になり、全速力なら鎧ごと貫く。徒歩でも槍として使える。', dmg: 46, range: 5.2, cd: 0.72, maxHits: 3, pierce: true, cone: 0.75, swing: 'thrust', shield: true, lance: true, block: 0.15 },
+  dual: { name: '双剣', desc: '左右の手に一振りずつ。右、左と途切れなく斬りつける手数の武器。身軽だが盾がなく、守りは薄い。', dmg: 28, range: 2.7, cd: 0.3, maxHits: 5, cone: 0.1, swing: 'dual', twin: true, spd: 1.1, block: 0.4 },
+  katana: { name: '刀', desc: '反りのある片刃の刀。両手で握り、鋭い斬撃をすばやく繰り出す。斬ると3割の確率で出血させ、その一太刀は1.8倍の大ダメージ＋数秒かけて血が流れ続ける。鎧の薄い相手（弓兵や鎖・布の鎧）は深く斬る（×1.4）が、盾兵・大楯兵の厚い鎧には刃が通りにくい（×0.8）。', dmg: 38, range: 2.9, cd: 0.4, maxHits: 3, cone: 0.25, swing: 'kata', twoHand: true, cut: 1.4, bleed: 0.3, block: 0.35 },
+  dagger: { name: '短剣', desc: '鎧の隙間を突くロンデル・ダガー。間合いは短いが、とても速く、足も速くなる。背中から刺すと威力が2.5倍。', dmg: 33, range: 2.1, cd: 0.24, maxHits: 1, cone: 0.35, swing: 'stab', pierce: true, back: 2.5, spd: 1.25, block: 0.6 },
   // 「将は指揮に専念」ルールのときだけ持つ（武具画面には出さない）
   baton: { name: '指揮杖', desc: '将が持つ指揮の杖。戦うための物ではない。', dmg: 0, range: 0, cd: 1, maxHits: 0, cone: 0, swing: 'diag', cmd: true, block: 0.5 },
 };
