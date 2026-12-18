@@ -291,7 +291,10 @@ class Squad {
     for (let i = 0; i < n; i++) this.members.push(makeEnt(team, type, x, z, this));
     this.alive = this.members.slice(); this.snap();
   }
-  derive() { const al = this.alive = this.members.filter(m => m.alive); if (!al.length) return al; let cx = 0, cz = 0; for (const m of al) { cx += m.x; cz += m.z; } this.cx = cx / al.length; this.cz = cz / al.length; return al; }
+  derive() { // cx,cz = 本隊（隊の位置の近くにいる兵）の中心。合流途中の援軍など離れた兵は入れない
+    const al = this.alive = this.members.filter(m => m.alive); if (!al.length) return al; let cx = 0, cz = 0, bx = 0, bz = 0, nb = 0;
+    let nr = 0; for (const m of al) { cx += m.x; cz += m.z; if (m.rj) { nr++; continue; } if (Math.abs(m.x - this.ax) + Math.abs(m.z - this.az) < 34) { bx += m.x; bz += m.z; nb++; } }
+    if (nb && nb >= (al.length - nr) * 0.3) { this.cx = bx / nb; this.cz = bz / nb; } else { this.cx = cx / al.length; this.cz = cz / al.length; } this.bodyN = nb; return al; }
   // 布陣中：兵をその場の隊形の位置へ並べる
   snap() { this.derive(); this.layout(); for (const m of this.alive) { m.x = m.sx; m.z = m.sz; m.y = H(m.x, m.z); m.face = this.face; m.spd = 0; if (m.h) { m.h.x = m.x; m.h.z = m.z; m.h.y = m.y; m.h.face = m.face; } } this.cx = this.ax; this.cz = this.az; }
   followPoint() { // 護衛：将の後ろに並ぶ（護衛が複数なら左右に分かれる）
@@ -327,8 +330,10 @@ class Squad {
       const ah = H(this.ax + dx / d * 2, this.az + dz / d * 2), y0 = H(this.ax, this.az); sp *= clamp(1 - (ah - y0) / 2 * 1.1, 0.35, 1.2);
       if (this.mode === 'flee') sp *= 1.3;
       else if (this.mode === 'retreat') sp *= 1.5;
-      else { if (this.mode !== 'charge' && lag > 10) sp *= 0.25;
-        if (this.engaged > 0.35 && this.mode !== 'charge') sp = 0; }
+      else { this.wdraw = false;
+        if (this.engaged > 0.25 && this.mode !== 'charge') { let ex = 0, ez = 0; for (const m of al) if (m.target && !m.T.shoot) { ex += m.target.x - m.x; ez += m.target.z - m.z; }
+          if (ex * dx + ez * dz > 0) sp = 0; else { sp *= 0.75; this.wdraw = true; } } // 敵の方へ進む移動は斬り合いで止まる。敵から離れる移動なら、斬り合いを切り上げて下がる
+        if (this.mode !== 'charge' && lag > 10 && !this.wdraw) sp *= 0.25; } // 敵の方へ進む移動は斬り合いで止まる。敵から離れる移動なら、戦いながら下がる
       const st = Math.min(d, sp * dt); this.ax += dx / d * st; this.az += dz / d * st;
       if (d > 3) this.face = lerpAngle(this.face, Math.atan2(dx, dz), dt * 2.5);
     } else if (this.mode === 'move' || this.mode === 'charge') this.mode = 'hold';
@@ -364,12 +369,14 @@ function moraleTick(dt) {
     if (!seen && !s.moving && forestAt(s.cx, s.cz)) s.hidT = gameT; } // 森でじっと潜んでいる間だけ（そこから飛び出すと奇襲）
 }
 function reinforce(s) {
-  s.reinfT = 0; const [bx, bz] = fw(s.team, s.home.lx * 0.5, zoneDims(s.team).d1 - 10), F = teamFrame(s.team); let n = 0;
-  if (!s.alive.length) { s.ax = s.tx = bx; s.az = s.tz = bz; s.face = F.face; s.mode = 'hold'; s.tface = null; }
+  s.reinfT = 0; const [bx, bz] = fw(s.team, s.home.lx * 0.5, zoneDims(s.team).d1 - 10), F = teamFrame(s.team); let n = 0; const wiped = !s.alive.length;
+  if (wiped) { // 全滅していた隊：本陣から、隊が最後にいた場所（命令の行き先）へ向かう。護衛なら将のもとへ
+    const gx = s.mode === 'move' || s.mode === 'charge' ? s.tx : s.ax, gz = s.mode === 'move' || s.mode === 'charge' ? s.tz : s.az, back = s.mode === 'retreat' || Math.hypot(gx - bx, gz - bz) < 15;
+    s.ax = bx; s.az = bz; s.face = F.face; s.tface = null; if (s.mode !== 'follow') { s.tx = back ? bx : gx; s.tz = back ? bz : gz; s.mode = back ? 'hold' : 'move'; } }
   for (const m of s.members) { if (m.alive || m.gone || m.type === 'hero') continue;
-    Object.assign(m, { alive: true, hp: m.T.hp, x: bx + (Math.random() - 0.5) * 12, z: bz + (Math.random() - 0.5) * 12, deadT: 0, settled: false, target: null, anim: 0, face: F.face, mounted: !!m.T.mounted, hitAge: 9 });
+    Object.assign(m, { alive: true, hp: m.T.hp, x: bx + (Math.random() - 0.5) * 12, z: bz + (Math.random() - 0.5) * 12, deadT: 0, settled: false, target: null, anim: 0, face: F.face, mounted: !!m.T.mounted, hitAge: 9, rj: !wiped }); // rj=前線の隊へ合流中
     m.y = H(m.x, m.z); if (m.h) Object.assign(m.h, { alive: true, deadT: 0, x: m.x, z: m.z, y: m.y }); n++; }
-  s.mor = Math.max(s.mor, 70); s.derive(); if (n) teamLog(s.team, `第${s.num}隊(${s.T.name})に援軍 ${n}人が本陣に到着`, '#9cf');
+  s.mor = Math.max(s.mor, 70); s.derive(); if (n) teamLog(s.team, `第${s.num}隊(${s.T.name})に援軍 ${n}人が本陣に到着 → ${wiped ? (s.mode === 'move' ? '前線へ向かう' : s.mode === 'follow' ? '将のもとへ向かう' : '本陣で待機') : '前線の隊へ合流しに行く'}`, '#9cf');
 }
 // 自動の初期配置（編成の順に、大楯・盾を中央、弓を後ろ、騎兵を両翼、護衛を将のそばへ）
 function autoLayout(list, Z, mid) { // mid=CPUの軍：護衛（将）を軍の真ん中に置く
@@ -532,10 +539,13 @@ function soldierAI(e, dt) {
     const F = teamFrame(e.team); moveEnt(e, e.x + F.b[0] * 30 + Math.sin(e.id) * 8, e.z + F.b[1] * 30 + Math.cos(e.id) * 8, T.speed * 1.2, dt, true); return; }
   e.cd -= dt; e.scd -= dt; e.think -= dt;
   if (S.mode === 'flee' || S.mode === 'retreat') { e.target = null; e.blocking = false; e.ready = false; moveEnt(e, e.sx, e.sz, T.speed * (e.spdMul || 1) * morSpd(S) * 1.3, dt, true); return; }
+  if (e.rj) { const d = Math.hypot(e.x - e.sx, e.z - e.sz); if (d < 8 || S.mode === 'retreat') e.rj = false;
+    else { if (e.think <= 0) { e.think = 0.4; e.target = nearestEnemy(e, 4); } e.ready = false; e.blocking = false; const t = e.target; if (t && t.alive) { const dd = Math.hypot(t.x - e.x, t.z - e.z); e.face = lerpAngle(e.face, Math.atan2(t.x - e.x, t.z - e.z), dt * 10); if (dd <= e.stat.range && e.cd <= 0) { e.cd = e.stat.cd; e.anim = e.animDur = Math.min(0.75, (SWINGS[e.swing] || SWINGS.diag).dur); dealDamage(e, t, e.stat.dmg * 0.6, false, e.W && e.W.pierce); } }
+      moveEnt(e, e.sx, e.sz, T.speed * (e.spdMul || 1) * 1.15, dt, !t); return; } } // 援軍の合流：寄り道せず隊へ（すぐそばの敵にだけ応戦）
   if (e.target && !e.target.alive) e.target = null;
   if (e.think <= 0) {
     e.think = 0.25 + Math.random() * 0.2;
-    let r = S.mode === 'charge' ? 30 : S.mode === 'move' ? 3.5 : 12;
+    let r = S.mode === 'charge' ? 30 : S.mode === 'move' ? (S.wdraw ? 2.2 : 3.5) : 12;
     if (T.shoot && !S.moving) r = T.shoot * (1 - 0.55 * NK); // 夜は遠くを狙えない
     e.target = (e.type === 'hero' && e.W && e.W.cmd) || (S.foeGap ?? 0) > r + 2 ? null : nearestEnemy(e, r); // 指揮に専念する将は斬り合わない
   }
@@ -544,7 +554,7 @@ function soldierAI(e, dt) {
   e.ready = !!t && !T.shoot && Math.abs(t.x - e.x) + Math.abs(t.z - e.z) < 9;
   if (t) {
     const dx = t.x - e.x, dz = t.z - e.z, d = Math.hypot(dx, dz);
-    if (!T.shoot && Math.hypot(e.x - e.sx, e.z - e.sz) > (S.mode === 'charge' ? 70 : 28)) { e.target = null; e.think = 1.2; }
+    if (!T.shoot && Math.hypot(e.x - e.sx, e.z - e.sz) > (S.mode === 'charge' ? 70 : S.mode === 'move' ? (S.wdraw ? 3 : 9) : 28)) { e.target = null; e.think = 1.2; }
     else if (T.shoot && d > 6) {
       faceMove = false; e.face = lerpAngle(e.face, Math.atan2(dx, dz), dt * 8);
       if (e.scd <= 0) { e.scd = T.shootCd * (0.8 + Math.random() * 0.4); fireArrow(e, t); e.anim = e.animDur = 1.0; }
@@ -563,12 +573,13 @@ function sendOrder(team, s, order) {
   const src = heroes[team]; if (!src.alive || !s.alive.length) return;
   if (order.mode === 'retreat') { // 撤退は角笛の合図：伝令を待たずにすぐ届く（潰走中の隊には届かない）
     if (s.mode === 'flee' || s.mode === 'rout') return; for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].squad === s) { msgs.splice(i, 1); s.pending--; }
-    applyOrder(s, order); if (team === ME && (src.hornT || -9) < gameT - 1) { src.hornT = gameT; SFX.horn(); } teamLog(team, `角笛：第${s.num}隊(${s.T.name})に撤退の合図`, '#fd8'); return; }
-  msgs.push({ team, squad: s, order, x: src.x, z: src.z, y: src.y, face: 0, chk: 0, cyc: Math.random() }); s.pending++;
+    s.oseq = (s.oseq || 0) + 1; s.got = s.oseq; applyOrder(s, order); if (team === ME && (src.hornT || -9) < gameT - 1) { src.hornT = gameT; SFX.horn(); } teamLog(team, `角笛：第${s.num}隊(${s.T.name})に撤退の合図`, '#fd8'); return; }
+  s.oseq = (s.oseq || 0) + 1; msgs.push({ team, squad: s, order, seq: s.oseq, x: src.x, z: src.z, y: src.y, face: 0, chk: 0, cyc: Math.random() }); s.pending++;
   const eta = Math.hypot(s.cx - src.x, s.cz - src.z) / MSG_SPEED;
   teamLog(team, `第${s.num}隊(${s.T.name})へ伝令 → ${order.form ? FORMS[order.form].name + 'に組め' : MODE_JP[order.mode]}　到着まで約${Math.ceil(eta)}秒`, '#cde');
 }
 function applyOrder(s, o) {
+  if (TEST) (window._ap || (window._ap = [])).push({ s, o: { ...o }, t: gameT, ax: s.ax, az: s.az, mode0: s.mode });
   if (o.form && FORMS[o.form]) s.form = o.form;
   s.tface = typeof o.face === 'number' ? o.face : null;
   if (o.mode === 'hold') { s.tx = s.ax; s.tz = s.az; s.mode = 'hold'; }
@@ -579,9 +590,12 @@ function applyOrder(s, o) {
 function updateMsgs(dt) {
   for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i], s = m.squad;
     if (!s.alive.length) { msgs.splice(i, 1); s.pending--; continue; }
-    const dx = s.cx - m.x, dz = s.cz - m.z, d = Math.hypot(dx, dz);
-    if (d < 3.5 && s.mode === 'flee') { s.pending--; msgs.splice(i, 1); teamLog(m.team, `第${s.num}隊は混乱していて命令を聞けない`, '#f86'); continue; }
-    if (d < 3.5) { applyOrder(s, m.order); s.pending--; msgs.splice(i, 1); teamLog(m.team, `第${s.num}隊 命令受領：${m.order.form ? FORMS[m.order.form].name : MODE_JP[m.order.mode]}`, '#9f9'); continue; }
+    let tx = s.cx, tz = s.cz; if (!s.bodyN) { let bd = 1e9; for (const o of s.alive) { const q = (o.x - m.x) ** 2 + (o.z - m.z) ** 2; if (q < bd) { bd = q; tx = o.x; tz = o.z; } } } // 本隊がいなければ一番近い兵へ
+    const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz); let touch = d < 3.5;
+    if (!touch && d < 40) forNear(m.x, m.z, 3.5, o => { if (o.squad === s && o.alive && Math.hypot(o.x - m.x, o.z - m.z) < 3.5) touch = true; }); // 隊の兵の誰かに触れたら届く
+    if (touch) { s.pending--; msgs.splice(i, 1);
+      if (m.seq < (s.got || 0)) { teamLog(m.team, `第${s.num}隊：古い伝令が後から着いたので破棄（新しい命令を優先）`, '#99a'); continue; }
+      s.got = m.seq; applyOrder(s, m.order); teamLog(m.team, `第${s.num}隊 命令受領：${m.order.form ? FORMS[m.order.form].name : MODE_JP[m.order.mode]}`, '#9f9'); continue; }
     const sl = clamp(1 - (H(m.x + dx / d * 2, m.z + dz / d * 2) - H(m.x, m.z)) / 2 * 0.8, 0.5, 1.2);
     const st = Math.min(d, MSG_SPEED * sl * dt); m.face = Math.atan2(dx, dz); m.x += dx / d * st; m.z += dz / d * st; m.y = H(m.x, m.z); m.cyc += 14 / 6.2 * dt;
     m.chk -= dt; if (m.chk <= 0) { m.chk = 0.2; let hit = false; forNear(m.x, m.z, 2.5, o => { if (!ally(o.team, m.team) && o.alive && !o.rout && Math.hypot(o.x - m.x, o.z - m.z) < 2.5) hit = true; });
@@ -926,7 +940,7 @@ function updateHUD(dt) {
   const mine = squads.filter(s => s.team === ME && typeof s.num === 'number').sort((a, b) => ((a.num + 9) % 10) - ((b.num + 9) % 10));
   $('squads').innerHTML = mine.map(s => {
     const n = s.alive.length; const etas = msgs.filter(m => m.squad === s).map(m => Math.hypot(s.cx - m.x, s.cz - m.z) / MSG_SPEED);
-    const st = n ? (s.engaged > 0.2 ? '<span style="color:#f88">交戦中</span>' : MODE_JP[s.mode]) + (s.mor < 35 ? ' <span style="color:#f86">士気低下</span>' : '') : '全滅';
+    const st = n ? (s.engaged > 0.2 ? '<span style="color:#f88">交戦中</span>' : MODE_JP[s.mode]) + (s.mor < 35 ? ' <span style="color:#f86">士気低下</span>' : '') + (s.alive.some(m => m.rj) ? ` <span style="color:#9cf">援軍${s.alive.filter(m => m.rj).length}人 合流中</span>` : '') : '全滅';
     const mo = n ? `<i class="mor" title="士気"><i style="width:${Math.round(s.mor)}%;background:${s.mor > 60 ? '#7c6' : s.mor > 30 ? '#db4' : '#e54'}"></i></i>` : '';
     const rf = s.reinfT ? ` <span style="color:#9cf">援軍${Math.max(0, Math.ceil(s.reinfT - gameT))}秒</span>` : '';
     return `<div class="sq ${selected.has(s.num) ? 'sel' : ''} ${n ? '' : 'dead'}"><b>${s.num}</b> ${s.T.name} <span class="cnt">${n}/${s.full}</span> ${mo}<span class="fm2">${FORMS[s.form].name}</span> ${st}${etas.length ? ` ✉${Math.ceil(Math.min(...etas))}秒` : ''}${rf}</div>`;
