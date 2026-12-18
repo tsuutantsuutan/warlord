@@ -11,12 +11,13 @@ const MAX_VOICES = 48;
 
 export const SFX = {
   ctx: null, last: {}, voices: 0, battle: [], cam: null, stepAcc: 0, clatT: 0, amT: 0,
+  setVol(v) { this.vol = clamp(v, 0, 1); if (this.master) { this.master.gain.cancelScheduledValues(0); this.master.gain.value = this.vol; } },
   init() {
     if (this.ctx) return;
     try {
       const C = window.AudioContext || window.webkitAudioContext, c = this.ctx = new C();
       const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.25; comp.connect(c.destination);
-      this.master = c.createGain(); this.master.gain.value = 0.8; this.master.connect(comp);
+      this.master = c.createGain(); this.master.gain.value = this.vol ?? 0.8; this.master.connect(comp);
       this.bus = c.createGain(); this.bus.connect(this.master);
       const rev = c.createConvolver(); rev.buffer = this.makeIR(2.4); const wet = c.createGain(); wet.gain.value = 0.28; rev.connect(wet).connect(this.master);
       this.send = c.createGain(); this.send.gain.value = 1; this.send.connect(rev);

@@ -162,6 +162,8 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
 #mapwrap{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
 #map{border:2px solid #7a6440;cursor:crosshair;box-shadow:0 0 40px #000}
 #maphelp{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font-size:13px;color:#ddc;background:rgba(0,0,0,.6);padding:4px 12px;border-radius:6px;white-space:nowrap}
+.volrow{display:flex;align-items:center;gap:10px}.volrow input{width:220px;accent-color:#c9a45a;cursor:pointer}.volv{min-width:3em;font-size:14px;color:#d8c8a0}.page .volv{color:#6a4220;font-weight:bold}
+#lockvol{pointer-events:auto;justify-content:center;margin-top:8px;font-size:14px}
 #lockmsg{left:50%;top:62%;transform:translateX(-50%);font-size:18px;background:rgba(0,0,0,.5);padding:8px 16px;border-radius:6px}
 #netinfo{left:12px;bottom:12px;font-size:12px;color:#aab}
 #formMenu{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);display:none;gap:6px;z-index:12}
@@ -284,6 +286,8 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
     <div class="row" id="qual">
       <div class="opt on" data-q="auto">自動</div><div class="opt" data-q="high">高</div><div class="opt" data-q="mid">中</div><div class="opt" data-q="low">低（軽い・倒れた兵は消える）</div><div class="opt" data-q="potato">最低（とても軽い・影や草なし）</div>
     </div>
+    <div class="lbl">音量（試合中も Esc で止めたときに変えられる）</div>
+    <div class="row volrow"><input type="range" class="vol" min="0" max="100" step="1"><span class="volv"></span></div>
   </div>
   <div class="page" id="pageArmy">
     <div class="lbl">部隊の編成 ― 1〜0番の部隊に好きな兵種を入れる（数字キーでその部隊を選ぶ）。「護衛」にした部隊は将のそばについてくる</div>
@@ -347,7 +351,7 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
   <div class="panel" id="log"></div>
   <div class="panel" id="cross"></div>
   <div class="panel" id="hitm">✕</div>
-  <div class="panel" id="lockmsg">クリックで操作開始</div>
+  <div class="panel" id="lockmsg">クリックで操作開始<div class="volrow" id="lockvol">音量 <input type="range" class="vol" min="0" max="100" step="1"><span class="volv"></span></div></div>
   <div class="panel" id="netinfo"></div>
   <div class="panel" id="hp"><div id="wpninfo"></div><div id="hpbar"><div id="hpfill"></div></div></div>
 </div>
@@ -355,7 +359,7 @@ kbd{background:#33281a;border:1px solid #6a5a3a;border-radius:3px;padding:0 5px;
 <div id="mapwrap"><div id="formBar"></div><canvas id="map"></canvas><div id="maphelp">左クリック:選択（Shiftで追加） ／ 右クリック:移動 ／ Shift+右クリック:突撃 ／ 上のボタン:陣形 ／ H:待機 R:集結 ／ Tab:閉じる</div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/main.js":"./js/main.js?v=20261218103705","./js/models.js":"./js/models.js?v=20261218103705","./js/rig.js":"./js/rig.js?v=20261218103705","./js/armor.js":"./js/armor.js?v=20261218103705","./js/sfx.js":"./js/sfx.js?v=20261218103705","./js/council.js":"./js/council.js?v=20261218103705"}}</script>
-<script type="module" src="js/main.js?v=20261218103705"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/main.js":"./js/main.js?v=20261218120644","./js/models.js":"./js/models.js?v=20261218120644","./js/rig.js":"./js/rig.js?v=20261218120644","./js/armor.js":"./js/armor.js?v=20261218120644","./js/sfx.js":"./js/sfx.js?v=20261218120644","./js/council.js":"./js/council.js?v=20261218120644"}}</script>
+<script type="module" src="js/main.js?v=20261218120644"></script>
 </body>
 </html>

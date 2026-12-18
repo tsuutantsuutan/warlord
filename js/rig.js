@@ -24,6 +24,13 @@ export const SWINGS = {
       [0.42, { shR: -1.55, elR: -0.3, wP: -0.55, wY: 0.1, twist: 0.0, lean: 0.12, lunge: 0.14, drop: -0.03 }, 'snap'],
       [0.52, { shR: -0.55, elR: -0.12, wP: 0.75, wY: 0.9, twist: 0.5, lean: 0.24, lunge: 0.24, drop: -0.08, side: 0.06 }, 'snap'],
       [0.74, { shR: -0.5, elR: -0.45, wP: 0.45, wY: 0.6, twist: 0.32, lean: 0.14, lunge: 0.14, drop: -0.05 }]] },
+  kata: { dur: 0.5, hit: 0.46, two: true, // 刀：中段の構え → 頭上へ振りかぶる → 右上から左下へ袈裟に斬り下ろす → 中段へ戻る
+    idle: { shR: -0.4, elR: -1.25, wP: -0.75, wY: 0.0 },
+    ready: { shR: -0.55, elR: -1.25, wP: -0.7, wY: -0.05 },
+    keys: [[0.3, { shR: -2.85, elR: -1.0, wP: -2.35, wY: -0.3, twist: -0.35, lean: -0.08, drop: 0.03, side: -0.04 }],
+      [0.42, { shR: -2.0, elR: -0.35, wP: -0.95, wY: 0.1, twist: 0.0, lean: 0.1, lunge: 0.16, drop: -0.02 }, 'snap'],
+      [0.52, { shR: -0.75, elR: -0.12, wP: 0.35, wY: 0.55, twist: 0.4, lean: 0.26, lunge: 0.32, drop: -0.1, side: 0.05 }, 'snap'],
+      [0.74, { shR: -0.65, elR: -0.4, wP: 0.15, wY: 0.4, twist: 0.25, lean: 0.15, lunge: 0.18, drop: -0.06 }]] },
   sweep: { dur: 0.95, hit: 0.52, two: true,
     idle: { shR: -0.55, elR: -1.25, wP: -0.75, wY: -0.35 },
     ready: { shR: -0.95, elR: -1.1, wP: -0.35, wY: -0.6, wR: 0.5 },
@@ -66,7 +73,7 @@ export const SWINGS = {
       [0.67, { shL: -1.5, elL: -0.05, rollL: 0.12, shR: -1.2, elR: -1.9, rollR: -0.55, wP: -1.5, twist: 0.5 }, 'snap'],
       [0.85, { shL: -1.0, elL: -0.4, shR: -0.7, elR: -1.0, wP: -1.3, twist: 0.2 }]] },
 };
-export const WEAPON_SWING = { arming: 'diag', longsword: 'diag', glaive: 'sweep', poleaxe: 'over', mace: 'over', lance: 'couch', spear: 'thrust', bow: 'draw', baton: 'diag', dual: 'dual', dagger: 'stab' };
+export const WEAPON_SWING = { arming: 'diag', longsword: 'diag', glaive: 'sweep', poleaxe: 'over', mace: 'over', lance: 'couch', spear: 'thrust', bow: 'draw', baton: 'diag', dual: 'dual', dagger: 'stab', katana: 'kata' };
 const KEYS = ['shR', 'elR', 'wP', 'wY', 'wR', 'twist', 'lean', 'lunge', 'drop', 'side', 'shL', 'elL', 'rollL', 'rollR', 'head'];
 
 const P0 = { lean: 0, twist: 0, side: 0, head: 0, headY: 0, drop: 0, lunge: 0, sway: 0, shR: 0, shL: 0, rollR: -0.14, rollL: 0.14, elR: 0, elL: 0,
@@ -126,7 +133,7 @@ export function poseHorse(h, O) {
 // 姿勢のパラメータ
 // ------------------------------------------------------------------
 // 両手武器の左手の位置（柄の軸に沿った、右手からの距離。負=石突き側）
-export const GRIP_L = { longsword: -0.17, glaive: -0.55, poleaxe: -0.48, spear: -0.6, bow: null, arming: null, mace: null, lance: null, baton: null };
+export const GRIP_L = { longsword: -0.17, katana: -0.16, glaive: -0.55, poleaxe: -0.48, spear: -0.6, bow: null, arming: null, mace: null, lance: null, baton: null };
 function sampleSwing(sw, k, base, out) {
   let prevT = 0, prev = base;
   for (let i = 0; i <= sw.keys.length; i++) {

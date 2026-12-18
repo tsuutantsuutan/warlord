@@ -330,6 +330,87 @@ function capePiece(gb, S, D, mat, len = 1.25) { // 胴の (0,0.53,-0.12) が原�
   gb.add(loft(sec.reverse(), S(20), { t0: PI - 1.3, t1: PI + 1.3 }), mat);
 }
 
+
+// ------------------------------------------------------------------ 侍（当世具足：黒漆の板を色糸で威した鎧。威し糸は軍の色）
+const DO = [ring(0.0, 0.168, 0.14, 0.128), ring(0.14, 0.17, 0.152, 0.122), ring(0.28, 0.192, 0.166, 0.12), ring(0.4, 0.205, 0.158, 0.128), ring(0.47, 0.198, 0.14, 0.13)];
+const doAt = y => { let i = 0; while (i < DO.length - 2 && DO[i + 1].y < y) i++; const a = DO[i], b = DO[i + 1], k = Math.max(0, Math.min(1, (y - a.y) / (b.y - a.y))); return ring(y, a.rx + (b.rx - a.rx) * k, a.zf + (b.zf - a.zf) * k, a.zb + (b.zb - a.zb) * k); };
+function samuraiTorso(gb, S, D) {
+  const seg = D ? 72 : S(40);
+  bodyCore(gb, S, D, 'clothD', {});
+  // 胴：横長の板を6段。段の下に威し糸の帯
+  for (let i = 0; i < 6; i++) { const y0 = 0.02 + i * 0.075, y1 = y0 + 0.07, o = 0.008 - i * 0.0008;
+    gb.add(loft([{ ...doAt(y0), rx: doAt(y0).rx + o, zf: doAt(y0).zf + o, zb: doAt(y0).zb + o }, doAt(y1)], seg, { out: 0.004 }), 'lacquer');
+    gb.add(rim(doAt(y0 + 0.004), seg, 0.0065, { out: 0.012 }), 'cloth'); }
+  // 胸板（金の縁）と肩上
+  const M = [doAt(0.46), ring(0.53, 0.165, 0.112, 0.116), ring(0.565, 0.122, 0.088, 0.09)];
+  gb.add(loft(M, seg, { t0: -1.3, t1: 1.3, out: 0.006 }), 'lacquer'); gb.add(rim(M[2], seg, 0.006, { t0: -1.3, t1: 1.3, out: 0.01 }), 'gold');
+  for (const sx of [-1, 1]) { gb.add(X(box(0.075, 0.018, 0.27), [sx * 0.12, 0.555, -0.005], [0, 0, sx * -0.32]), 'lacquer'); gb.add(X(box(0.06, 0.006, 0.25), [sx * 0.122, 0.566, -0.005], [0, 0, sx * -0.32]), 'cloth'); }
+  // 帯
+  gb.add(rim(ring(0.03, 0.172, 0.145, 0.133), seg, 0.014, { out: 0.016, rs: 4 }), 'cloth2');
+  // 草摺：腰まわりに7枚、4段で下へ広がる
+  const N = 7, wdt = PI * 2 / N * 0.56;
+  for (let p = 0; p < N; p++) { const c = p * PI * 2 / N;
+    for (let i = 0; i < 4; i++) { const y0 = -0.005 - i * 0.068, a = ring(y0, 0.19 + i * 0.022, 0.165 + i * 0.022, 0.155 + i * 0.02), b = ring(y0 - 0.066, 0.2 + i * 0.022, 0.175 + i * 0.022, 0.165 + i * 0.02);
+      gb.add(loft([b, a], S(10), { t0: c - wdt, t1: c + wdt, out: 0.004 + i * 0.002 }), 'lacquer');
+      gb.add(rim(b, S(10), 0.006, { t0: c - wdt, t1: c + wdt, out: 0.01 + i * 0.002 }), i === 3 ? 'cloth2' : 'cloth'); } }
+}
+function samuraiHead(gb, S, D) {
+  face(gb, S);
+  const seg = D ? 64 : S(40);
+  // 鉢（筋兜）
+  const K = [ring(0.165, 0.148, 0.158, 0.162), ring(0.23, 0.14, 0.148, 0.152), ring(0.29, 0.108, 0.112, 0.116), ring(0.33, 0.055, 0.056, 0.058), ring(0.345, 0.012, 0.012, 0.012)];
+  gb.add(loft(K, seg, { sub: D ? 2 : 1, capTop: true }), 'lacquer');
+  for (let k = 0; k < (D ? 16 : 6); k++) { const t = k / (D ? 16 : 6) * PI * 2; gb.add(tube(K.slice(0, 4).map(q => ringPt(q, t, 0.002)), 0.0045, 8, 3), 'metalD'); }
+  gb.add(X(tor(0.02, 0.006, 4, S(14)), [0, 0.345, 0], [PI / 2, 0, 0]), 'gold'); // 天辺の座
+  gb.add(rim(K[0], seg, 0.007, { out: 0.005 }), 'gold');
+  // 眉庇（前のひさし）
+  const V = [ring(0.175, 0.152, 0.162, 0.15), ring(0.15, 0.17, 0.215, 0.15)];
+  gb.add(loft(V, S(24), { t0: -1.25, t1: 1.25 }), 'lacquer'); gb.add(rim(V[1], S(24), 0.005, { t0: -1.25, t1: 1.25 }), 'gold');
+  // しころ：後ろと横に4段、下へ広がる。段ごとに威し糸
+  const t0 = 1.0, t1 = PI * 2 - 1.0;
+  for (let i = 0; i < 4; i++) { const a = ring(0.17 - i * 0.052, 0.165 + i * 0.03, 0.17 + i * 0.03, 0.175 + i * 0.032), b = ring(0.118 - i * 0.052, 0.18 + i * 0.03, 0.185 + i * 0.03, 0.19 + i * 0.032);
+    gb.add(loft([b, a], S(30), { t0, t1, out: 0.003 * i }), 'lacquer'); gb.add(rim(b, S(30), 0.0065, { t0, t1, out: 0.008 + 0.003 * i }), i === 3 ? 'gold' : 'cloth');
+    if (i === 0) for (const sd of [-1, 1]) { const [x, y, z] = ringPt(a, sd * t0, 0.01); gb.add(X(box(0.012, 0.07, 0.09), [x + sd * 0.035, y - 0.03, z - 0.01], [0, sd * 0.9, 0]), 'lacquer'); gb.add(X(box(0.014, 0.072, 0.012), [x + sd * 0.07, y - 0.03, z - 0.035], [0, sd * 0.9, 0]), 'gold'); } } // 吹返し
+  // 鍬形（金の二本角）と前立の座
+  for (const sx of [-1, 1]) gb.add(tube([[sx * 0.018, 0.19, 0.205], [sx * 0.06, 0.28, 0.23], [sx * 0.1, 0.38, 0.215], [sx * 0.115, 0.45, 0.18]], 0.009, D ? 16 : 5, D ? 6 : 3), 'gold');
+  gb.add(X(cyl(0.028, 0.028, 0.01, S(16)), [0, 0.2, 0.208], [PI / 2 - 0.25, 0, 0]), 'gold');
+  // 面頬（赤漆）と垂れ
+  const F = [ring(-0.005, 0.082, 0.1, 0.03), ring(0.05, 0.096, 0.13, 0.03, { ridge: 0.015, ridgeW: 0.3 }), ring(0.105, 0.098, 0.128, 0.03, { ridge: 0.02, ridgeW: 0.25 })];
+  gb.add(loft(F, S(24), { t0: -1.45, t1: 1.45, sub: D ? 2 : 1 }), 'lacquerR'); gb.add(rim(F[2], S(24), 0.004, { t0: -1.45, t1: 1.45 }), 'lacquer');
+  for (let i = 0; i < 2; i++) { const a = ring(0.0 - i * 0.038, 0.09 + i * 0.012, 0.11 + i * 0.012, 0.05), b = ring(-0.04 - i * 0.038, 0.1 + i * 0.012, 0.118 + i * 0.012, 0.06);
+    gb.add(loft([b, a], S(20), { t0: -1.6, t1: 1.6, out: 0.003 }), 'lacquer'); gb.add(rim(b, S(20), 0.005, { t0: -1.6, t1: 1.6, out: 0.007 }), 'cloth'); }
+}
+function samuraiSode(gb, S, D) { // 大袖：肩から下がる板6段（外 +x）
+  gb.add(X(box(0.02, 0.032, 0.27), [0.1, 0.075, 0.0], [0, 0, -0.18]), 'lacquer'); gb.add(X(box(0.022, 0.008, 0.272), [0.104, 0.093, 0.0], [0, 0, -0.18]), 'gold');
+  gb.add(X(box(0.01, 0.3, 0.24), [0.118, -0.09, 0], [0, 0, -0.18]), 'clothD'); // 裏の布（板のすき間をふさぐ）
+  for (let i = 0; i < 6; i++) { const y = 0.03 - i * 0.048, x = 0.11 + i * 0.009;
+    gb.add(X(box(0.012, 0.06, 0.25), [x, y, 0], [0, 0, -0.18]), 'lacquer');
+    gb.add(X(box(0.008, 0.011, 0.252), [x + 0.005, y - 0.024, 0], [0, 0, -0.18]), i === 5 ? 'cloth2' : 'cloth'); }
+}
+function samuraiUarm(gb, S, D) { gb.add(loft([ring(0.04, 0.075, 0.075, 0.075), ring(-0.08, 0.068, 0.07, 0.066), ring(-0.3, 0.058, 0.06, 0.056)], S(24)), 'clothD');
+  for (let i = 0; i < 2; i++) gb.add(loft([ring(-0.1 - i * 0.09, 0.07, 0.072, 0.068), ring(-0.04 - i * 0.09, 0.074, 0.076, 0.071)], S(16), { t0: PI / 2 - 0.9, t1: PI / 2 + 0.9, out: 0.004 }), 'lacquer'); }
+function samuraiCouter(gb, S, D) { gb.add(X(cyl(0.036, 0.036, 0.01, S(16)), [0.062, 0, 0], [0, 0, PI / 2]), 'lacquer'); gb.add(X(tor(0.036, 0.004, 3, S(16)), [0.067, 0, 0], [0, PI / 2, 0]), 'gold'); }
+function samuraiFarm(gb, S, D) { // 籠手：布の袖に細長い篠の板
+  gb.add(loft([ring(0.02, 0.058, 0.058, 0.058), ring(-0.27, 0.042, 0.04, 0.042)], S(24)), 'clothD');
+  for (const t of [PI / 2 - 0.55, PI / 2, PI / 2 + 0.55]) gb.add(tube([ringPt(ring(-0.03, 0.058, 0.058, 0.058), t, 0.004), ringPt(ring(-0.24, 0.044, 0.042, 0.044), t, 0.004)], 0.009, 4, 3), 'lacquer');
+  cuff(gb, S, D, 'glove');
+}
+function samuraiHaidate(gb, S, D) { // 佩楯：腿の前を覆う小札の前掛け
+  const c = 0.25, w = 1.25;
+  for (let i = 0; i < 4; i++) { const a = ring(-0.03 - i * 0.07, 0.116 + i * 0.002, 0.122 + i * 0.002, 0.1), b = ring(-0.1 - i * 0.07, 0.118 + i * 0.002, 0.125 + i * 0.002, 0.1);
+    gb.add(loft([b, a], S(16), { t0: c - w, t1: c + w, out: 0.003 }), 'lacquer'); gb.add(rim(b, S(16), 0.005, { t0: c - w, t1: c + w, out: 0.008 }), 'cloth'); }
+}
+function samuraiPoleyn(gb, S, D) { const s = [ring(-0.05, 0.066, 0.075, 0.05), ring(0.03, 0.07, 0.08, 0.05)]; gb.add(loft(s, S(16), { t0: -1.4, t1: 1.4 }), 'lacquer'); gb.add(rim(s[1], S(16), 0.004, { t0: -1.4, t1: 1.4 }), 'gold'); }
+function samuraiShin(gb, S, D) { // 臑当：脚絆の上に縦の篠、草鞋
+  gb.add(loft([ring(-0.02, 0.06, 0.06, 0.062), ring(-0.22, 0.056, 0.056, 0.06), ring(-0.45, 0.046, 0.048, 0.048)], S(20)), 'clothD');
+  const P = [ring(-0.04, 0.064, 0.068, 0.06), ring(-0.2, 0.06, 0.066, 0.06), ring(-0.38, 0.05, 0.056, 0.05)];
+  gb.add(loft(P, S(18), { t0: -1.25, t1: 1.25, out: 0.004 }), 'lacquer'); for (const q of [P[0], P[2]]) gb.add(rim(q, S(18), 0.005, { t0: -1.25, t1: 1.25, out: 0.008 }), 'gold');
+  if (D) for (const t of [-0.6, 0, 0.6]) gb.add(tube([ringPt(P[0], t, 0.007), ringPt(P[1], t, 0.008), ringPt(P[2], t, 0.007)], 0.004, 6, 3), 'metalD');
+  for (const y of [-0.1, -0.32]) gb.add(rim(ring(y, 0.062, 0.066, 0.062), S(16), 0.005, { out: 0.008 }), 'cloth');
+  const sec = [ring(-0.08, 0.04, 0.034, 0.034), ring(0.0, 0.045, 0.034, 0.05), ring(0.1, 0.044, 0.03, 0.036), ring(0.17, 0.038, 0.024, 0.022), ring(0.2, 0.01, 0.01, 0.01)];
+  const g = loft(sec, S(16)); X(g, [0, -0.47 - 0.04, 0], [PI / 2, 0, 0]); gb.add(g, 'white'); gb.add(X(box(0.09, 0.014, 0.27), [0, -0.548, 0.055]), 'rope');
+}
+
 // ------------------------------------------------------------------ 組み立て（鎧ごとの部品表）
 const glove = (kind, mat) => (gb, S, D) => gauntlet(gb, S, D, kind, mat);
 const NEW_SETS = {
@@ -367,6 +448,8 @@ const NEW_SETS = {
       gb.add(loft([ring(-0.2, 0.2, 0.17, 0.16), ring(-0.03, 0.19, 0.16, 0.15)], S(40)), 'mail'); beltAt(gb, S, -0.02, 0.18); mailTube(gb, S, 0.52, 0.6, 0.12, 0.09); },
     head: kettleHat, pauldron: null, uarm: (gb, S, D) => mailArm(gb, S, D), couter: null, farm: (gb, S, D) => mailForearm(gb, S, D, 'glove'), hand: glove('glove'),
     tasset: null, thigh: (gb, S, D) => clothLeg(gb, S, D), poleyn: null, shin: (gb, S, D) => bootShin(gb, S, D) },
+  samurai: { torso: samuraiTorso, head: samuraiHead, pauldron: samuraiSode, uarm: samuraiUarm, couter: samuraiCouter, farm: samuraiFarm, hand: glove('glove'),
+    tasset: samuraiHaidate, thigh: (gb, S, D) => { gb.add(loft([ring(0.0, 0.11, 0.11, 0.105), ring(-0.25, 0.1, 0.104, 0.095), ring(-0.49, 0.07, 0.072, 0.068)], S(24)), 'clothD'); }, poleyn: samuraiPoleyn, shin: samuraiShin },
 };
 export function hasNew(id) { return !!NEW_SETS[id]; }
 export function buildBodyNew(team, set, armorId, detail) {

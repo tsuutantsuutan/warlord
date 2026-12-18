@@ -27,18 +27,20 @@ const TYPES = {
   spear: { name: '槍兵', label: '槍', hp: 40, dmg: 7, range: 2.9, cd: 1.1, speed: 3.9, n: 24, sp: 1.3, vsCav: 2.6, rad: 0.38, wpn: 'spear', d: '長槍。騎兵にとても強い' },
   archer: { name: '弓兵', label: '弓', hp: 28, dmg: 3, range: 1.7, cd: 1.0, speed: 4.3, n: 20, sp: 1.7, shoot: 70, shootCd: 2.8, arrowDmg: 8, rad: 0.38, wpn: 'bow', light: true, d: '遠くから矢を射る。近づかれると弱い' },
   cav: { name: '騎兵', label: '騎', hp: 70, dmg: 12, range: 2.6, cd: 1.0, speed: 14, n: 12, sp: 2.8, mounted: true, charge: 2.6, rad: 0.85, wpn: 'lance', shield: 'set', d: 'ランスで突撃。速くて強いが数が少ない' },
+  samurai: { name: '侍', label: '侍', hp: 78, dmg: 13, range: 2.4, cd: 0.75, speed: 4.9, n: 16, sp: 1.5, rad: 0.4, wpn: 'katana', armorId: 'samurai', cut: 1.4, d: '侍の鎧と刀の精鋭。速い斬撃で鎧の薄い兵を斬り伏せる。盾はなく、盾兵・大楯兵の厚い守りは少し苦手' },
   guard: { name: '親衛隊', label: '衛', hp: 70, dmg: 11, range: 2.2, cd: 0.9, speed: 5.2, n: 12, sp: 1.5, rad: 0.4, wpn: 'poleaxe', d: 'ポールアックスの精鋭。少数だが強い' },
   hero: { name: '将', label: '将', hp: 500, dmg: 30, range: 3.0, cd: 0.55, speed: 5.5, n: 0, rad: 0.45 },
 };
 // 全体の移動速度の倍率（兵・将・伝令・馬）
 const SPEED_MUL = 1.3; for (const k in TYPES) TYPES[k].speed *= SPEED_MUL;
-const COMP_TYPES = ['inf', 'shield', 'pavise', 'spear', 'archer', 'cav', 'guard'];
+const COMP_TYPES = ['inf', 'shield', 'pavise', 'spear', 'archer', 'cav', 'samurai', 'guard'];
 // 編成：1〜0番の部隊それぞれの兵種と、将についてくる護衛かどうか
 const DEFAULT_COMP = [{ t: 'inf' }, { t: 'shield' }, { t: 'pavise' }, { t: 'spear' }, { t: 'spear' }, { t: 'archer' }, { t: 'archer' }, { t: 'cav' }, { t: 'cav' }, { t: 'guard', esc: 1 }];
 const CPU_COMPS = [DEFAULT_COMP,
   [{ t: 'cav' }, { t: 'cav' }, { t: 'cav' }, { t: 'inf' }, { t: 'spear' }, { t: 'spear' }, { t: 'archer' }, { t: 'shield' }, { t: 'inf' }, { t: 'guard', esc: 1 }],
   [{ t: 'pavise' }, { t: 'pavise' }, { t: 'shield' }, { t: 'spear' }, { t: 'archer' }, { t: 'archer' }, { t: 'archer' }, { t: 'inf' }, { t: 'cav' }, { t: 'guard', esc: 1 }],
-  [{ t: 'inf' }, { t: 'inf' }, { t: 'inf' }, { t: 'shield' }, { t: 'spear' }, { t: 'spear' }, { t: 'archer' }, { t: 'cav' }, { t: 'cav' }, { t: 'guard', esc: 1 }]];
+  [{ t: 'inf' }, { t: 'inf' }, { t: 'inf' }, { t: 'shield' }, { t: 'spear' }, { t: 'spear' }, { t: 'archer' }, { t: 'cav' }, { t: 'cav' }, { t: 'guard', esc: 1 }],
+  [{ t: 'samurai' }, { t: 'samurai' }, { t: 'spear' }, { t: 'spear' }, { t: 'archer' }, { t: 'archer' }, { t: 'inf' }, { t: 'cav' }, { t: 'samurai' }, { t: 'guard', esc: 1 }]];
 const MODES = ['hold', 'move', 'charge', 'follow', 'rout', 'flee', 'retreat'];
 // 陣形（Q を押しながら 1〜7）。spd=移動速度の倍率
 const FORMS = { line: { name: '横隊', spd: 1, d: '3列ほどの横長。基本の形' }, single: { name: '一列', spd: 0.95, d: '全員が横一列。正面がいちばん広い' },
@@ -269,7 +271,7 @@ const radOf = e => e.mounted ? 0.9 : e.T.rad;
 
 // ===== 兵士 =====
 function makeEnt(team, type, x, z, squad) {
-  const T = TYPES[type], arm = ARMORS[teamArmor[team]];
+  const T = TYPES[type], arm = ARMORS[T.armorId || teamArmor[team]];
   const e = { id: ents.length, team, type, T, x, z, y: H(x, z), hp: T.hp, alive: true, face: 0, squad, cd: Math.random(), scd: Math.random() * 2, think: Math.random() * 0.3,
     anim: 0, animDur: 0.5, spd: 0, target: null, phase: Math.random() * 6, sx: x, sz: z, seen: false, kills: 0, lastHurt: -99, deadT: 0,
     def: arm.def, spdMul: arm.spd, wpn: T.wpn, swing: WEAPON_SWING[T.wpn] || 'diag', shieldKind: T.shield === 'set' ? arm.shield : T.shield || null, mounted: !!T.mounted, scale: 1,
@@ -445,6 +447,8 @@ function dealDamage(a, b, base, ranged, pierce) {
     if (a.T.charge && a.spd > 6) { const bf = b.squad && b.squad.form; d *= (bf === 'block' || bf === 'shieldwall') ? 1.3 : a.T.charge * (a.squad && a.squad.form === 'wedge' ? 1.25 : 1); }
     if (b.squad && b.squad.form === 'column') d *= 1.15;
     if (a.y - b.y > 1.2) d *= 1.25;
+    const cut = a.type === 'hero' ? a.W && a.W.cut : a.T.cut; // 刀：鎧の薄い相手は深く斬り、板金鎧には通りにくい
+    if (cut) d *= b.T.armor ? 0.8 : b.T.light || (b.def || 1) >= 0.7 ? cut : 1;
   }
   const fx = Math.sin(b.face), fz = Math.cos(b.face), dx = a.x - b.x, dz = a.z - b.z, Ln = Math.hypot(dx, dz) || 1, front = (fx * dx + fz * dz) / Ln > 0.35;
   const bform = b.squad && b.type !== 'hero' ? b.squad.form : null;
@@ -615,7 +619,7 @@ function canSee(sp, e) { const ey = e.y ?? H(e.x, e.z), fk = forestAt(e.x, e.z) 
 
 // ===== CPU指揮官 =====
 // 見つけた敵は少しの間おぼえておく。隊どうしで狙いを合わせ、兵種の相性・向き・その場の兵力差を見て動く
-const aiMem = [], AI_PW = { inf: 1, shield: 1.1, pavise: 1, spear: 1.05, archer: 0.6, cav: 2.4, guard: 2.2, hero: 12 };
+const aiMem = [], AI_PW = { inf: 1, shield: 1.1, pavise: 1, spear: 1.05, archer: 0.6, cav: 2.4, samurai: 1.9, guard: 2.2, hero: 12 };
 function aiThink(team) {
   if (elim[team] || !heroes[team].alive || phase !== 'battle') return;
   const sp = spotters(team), F = teamFrame(team), mem = aiMem[team] || (aiMem[team] = new Map());
@@ -968,7 +972,7 @@ function updateHUD(dt) {
 // 描画
 // =====================================================================
 const genFlags = [], FLAG_BACK = new THREE.Matrix4().makeTranslation(0, 0.08, -0.24);
-let blobIM = null, MAT, crowds = [[], []], heroRigs = [null, null], msgCrowds = [null, null], IMarrow, flagIM = [], poleIM, bannerList = [], aimRing, mapImg, mapC, fogC, sun, skyObj, grassIM, grassCenter = null, windU = { value: 0 };
+let blobIM = null, MAT, crowds = [[], []], samCrowds = [], heroRigs = [null, null], msgCrowds = [null, null], IMarrow, flagIM = [], poleIM, bannerList = [], aimRing, mapImg, mapC, fogC, sun, skyObj, grassIM, grassCenter = null, windU = { value: 0 };
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const _rotY = new THREE.Matrix4(), TREES = [], O = newOut(), P = newPose(), MW = new THREE.Matrix4(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 
@@ -1329,6 +1333,7 @@ function initRender() {
     const n = ents.filter(e => e.team === t && e.type !== 'hero').length;
     crowds[t] = new Crowd(t, teamArmor[t], n, { light: true, wpn: ['arming', 'spear', 'bow', 'lance', 'poleaxe'], shd: [ARMORS[teamArmor[t]].shield, 'pavise'], horse: 'caparison' });
     let i = 0; for (const e of ents) if (e.team === t && e.type !== 'hero') e.ci = i++;
+    const ns = ents.filter(e => e.team === t && e.type === 'samurai').length; samCrowds[t] = ns ? new Crowd(t, 'samurai', ns, { light: false, wpn: ['katana'], shd: [], horse: null }) : null; // 侍の隊は軍の鎧に関係なく侍の鎧
     msgCrowds[t] = new Crowd(t, 'brigandine', 60, { light: false, wpn: [], shd: [], horse: 'messenger' });
   }
   // 将（細かいモデル）と自分の馬
@@ -1453,6 +1458,7 @@ const VMP = {
   diag: { idle: [[0.3, -0.36, -0.5], [1.15, 0.25, -0.45]], wind: [[0.45, -0.04, -0.36], [1.85, -0.6, -1.2]], hit: [[-0.22, -0.44, -0.62], [-0.35, 0.9, 0.5]], follow: [[-0.42, -0.55, -0.5], [-0.6, 1.25, 0.75]] },
   sweep: { idle: [[0.33, -0.42, -0.32], [0.55, 0.45, -0.2]], wind: [[0.58, -0.24, -0.16], [0.2, -1.25, -1.35]], hit: [[-0.3, -0.36, -0.45], [0.1, 1.15, -1.35]], follow: [[-0.55, -0.42, -0.32], [0.05, 1.6, -1.25]] },
   over: { idle: [[0.32, -0.4, -0.45], [1.05, 0.15, -0.2]], wind: [[0.25, 0.14, -0.22], [2.3, 0.1, -0.1]], hit: [[0.06, -0.48, -0.72], [-0.45, 0, 0]], follow: [[0.0, -0.62, -0.62], [-0.75, -0.05, 0.05]] },
+  kata: { idle: [[0.2, -0.3, -0.5], [0.7, 0.12, -0.15]], wind: [[0.26, 0.06, -0.3], [2.15, -0.25, -0.55]], hit: [[-0.14, -0.42, -0.62], [-0.3, 0.7, 0.35]], follow: [[-0.3, -0.52, -0.5], [-0.55, 0.95, 0.55]] },
   dual: { idle: [[0.3, -0.34, -0.5], [1.0, 0.3, -0.5]], wind: [[0.44, -0.08, -0.4], [1.7, -0.5, -1.1]], hit: [[-0.12, -0.4, -0.66], [-0.2, 0.8, 0.5]], follow: [[-0.26, -0.48, -0.56], [-0.4, 1.0, 0.7]] },
   stab: { idle: [[0.25, -0.33, -0.48], [0.35, 0.3, -0.25]], wind: [[0.33, -0.28, -0.3], [0.25, 0.2, -0.2]], hit: [[0.05, -0.25, -0.95], [0.05, 0.08, 0]], follow: [[0.1, -0.3, -0.8], [0.1, 0.12, 0]] },
   couch: { idle: [[0.28, -0.4, -0.25], [0.04, 0.1, 0]], wind: [[0.3, -0.36, -0.08], [0.1, 0.12, 0]], hit: [[0.22, -0.37, -0.95], [0, 0.04, 0]], follow: [[0.22, -0.38, -0.85], [0.02, 0.05, 0]] },
@@ -1469,6 +1475,12 @@ const VMQ = {
     hit: K([0.04, -0.32, -0.58], [-0.1, 0.06, -1], [-1, -1, 0]),
     follow: K([-0.24, -0.36, -0.5], [-0.8, 0.0, -0.65], [-0.6, -0.5, 0.8]),
     block: K([0.02, -0.2, -0.5], [-1, 0.25, -0.12], [0, 1, 0.1]) },
+  katana: { rear: -0.16, // 刀：中段（刃は下）→ 頭上に振りかぶる（刃は前）→ 右上から左下へ斬り下ろす
+    idle: K([0.14, -0.3, -0.46], [-0.12, 0.5, -1], [0, -1, -0.3]),
+    wind: K([0.26, 0.02, -0.44], [0.25, 1, 0.45], [0, 0.35, -1]),
+    hit: K([0.0, -0.2, -0.58], [-0.9, -0.45, -0.55], [0.1, -1, 0.3]),
+    follow: K([-0.16, -0.38, -0.5], [-0.8, -0.75, 0.05], [0.35, -1, 0.4]),
+    block: K([0.0, -0.14, -0.5], [-1, 0.3, -0.15], [0, 1, 0.1]) },
 };
 function qBlend(A, B, t, snap) { const e = t <= 0 ? 0 : t >= 1 ? 1 : snap ? 1 - (1 - t) ** 3 : t * t * (3 - 2 * t);
   return { p: [0, 1, 2].map(j => A.p[j] + (B.p[j] - A.p[j]) * e), q: A.q.clone().slerp(B.q, e) }; }
@@ -1600,14 +1612,14 @@ function render(dt) {
   const spMe = spotters(ME), cp = camera.position, cdir = new THREE.Vector3(); camera.getWorldDirection(cdir);
   const all = spectate || elim[ME]; for (const e of ents) if (e.team !== ME) { if (BIG && e.type !== 'hero' && e.seen !== undefined && (frameNo + e.id) & 3) { if (!e.alive) e.seen = false; continue; } e.seen = e.alive && (all || ally(e.team, ME) || canSee(spMe, e)); } // 大軍は見えるかどうかを4フレームに1回
   // 兵士
-  for (let t = 0; t < NT; t++) crowds[t].begin(); let nFull = 0, LOD2 = 95;
+  for (let t = 0; t < NT; t++) { crowds[t].begin(); if (samCrowds[t]) samCrowds[t].begin(); } let nFull = 0, LOD2 = 95;
   { // 細かく描く距離：近い順に数えて目安の人数に届く距離（毎フレーム、カメラが飛んでもすぐ合う）
     const tgt = (QS === QUAL.high ? 700 : QS.potato ? 110 : QS === QUAL.low ? 260 : 450) * (BIG ? 1 : 2), hist = LOD_HIST; hist.fill(0);
     for (const e of ents) { if (e.type === 'hero' || e.gone) continue; const d = Math.hypot(e.x - cp.x, e.z - cp.z); hist[d < 255 ? d | 0 : 255]++; }
     let acc = 0, r = 255, r2 = 255, t2 = tgt + (HUGE ? 1500 : 2500); for (let b = 0; b < 256; b++) { acc += hist[b]; if (acc > tgt && r === 255) r = b; if (acc > t2) { r2 = b; break; } } LODR = Math.max(12, r); LOD2 = Math.max(LODR + 8, r2); }
   // LOD2：影を落とす人形はここまで（近い順に数えて約2500人、2万人のときは1500人）
   for (const e of ents) {
-    if (e.type === 'hero') continue; const C = crowds[e.team], dead = !e.alive;
+    if (e.type === 'hero') continue; const C = (e.type === 'samurai' && samCrowds[e.team]) || crowds[e.team], dead = !e.alive;
     if (dead) { if (e.deadT < 0.55 && e.deadT + dt >= 0.55 && e.shown !== false && Math.hypot(e.x - cp.x, e.z - cp.z) < 70) FX.dust(e.x, e.y, e.z, e.mounted || e.h ? 1.5 : 1.1); e.deadT += dt; }
     e.hitAge = (e.hitAge ?? 9) + dt; e.blockAge = (e.blockAge ?? 9) + dt;
     const vis = !e.gone && (e.team === ME || e.seen || (dead && Math.hypot(e.x - cp.x, e.z - cp.z) < 80));
@@ -1626,7 +1638,7 @@ function render(dt) {
     if (e.h && !riding) poseHorse(e.h, O);
     C.write(e, O, e.h, d2 > 75 * 75); e.shown = true; e.lodP = false; if (dead && e.deadT > 1.2) e.settled = true;
   }
-  for (let t = 0; t < NT; t++) crowds[t].flush(); const _t1 = performance.now();
+  for (let t = 0; t < NT; t++) { crowds[t].flush(); if (samCrowds[t]) samCrowds[t].flush(); } const _t1 = performance.now();
   { let bi = 0; const m = MW.elements; for (const e of ents) { if (!e.shown || (!e.alive && e.deadT > 1)) continue; const dx = e.x - cp.x, dz = e.z - cp.z; if (dx * dx + dz * dz > 160 * 160) continue;
       const r = e.mounted ? 2.6 : 0.95; MW.makeScale(r, 1, r * (e.mounted ? 1.4 : 1)); MW.premultiply(_rotY.makeRotationY(e.face)); m[12] = e.x; m[13] = (e.y ?? H(e.x, e.z)) + 0.04; m[14] = e.z; blobIM.setMatrixAt(bi++, MW); if (bi >= blobIM.instanceMatrix.count) break; }
     blobIM.count = bi; blobIM.instanceMatrix.needsUpdate = true; }
@@ -2238,6 +2250,9 @@ function initCouncil() {
 function setupMenu() {
   $('maps').innerHTML = Object.entries(MAPS).map(([k, m], i) => `<div class="opt ${i === 0 ? 'on' : ''}" data-map="${k}">${m.name}</div>`).join('');
   $('qual').querySelectorAll('.opt').forEach(o => o.classList.toggle('on', o.dataset.q === (LO.q || 'auto')));
+  { const show = () => { const v = LO.vol ?? 80; document.querySelectorAll('.vol').forEach(el => { if (+el.value !== v) el.value = v; }); document.querySelectorAll('.volv').forEach(el => el.textContent = v === 0 ? '消音' : v); }; // 音量：メニューと一時停止中の両方のつまみ
+    SFX.setVol((LO.vol ?? 80) / 100); show();
+    document.querySelectorAll('.vol').forEach(el => { el.addEventListener('input', () => { LO.vol = +el.value; SFX.setVol(LO.vol / 100); show(); }); el.addEventListener('change', saveLO); el.addEventListener('click', e => e.stopPropagation()); }); }
   $('qual').addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o) return; LO.q = o.dataset.q; saveLO(); $('qual').querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === o)); });
   for (const g of ['maps', 'sizes', 'teams', 'kinds', 'allies', 'foes', 'odds', 'rules', 'roles', 'diffs']) $(g).addEventListener('click', e => { const o = e.target.closest('.opt'); if (!o || o.classList.contains('dis')) return; $(g).querySelectorAll('.opt').forEach(x => x.classList.remove('on')); o.classList.add('on'); syncTeamOpts(); renderComp(); });
   $('modes').addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) setMode(o.dataset.mode); });

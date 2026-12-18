@@ -235,6 +235,11 @@ export const ARMORS = {
     desc: 'つばの広いケトルハット、布の下に鉄板を鋲留めしたブリガンダイン、鎖の袖。軽くて動きやすい。',
     helm: 'kettle', torso: 'brigandine', arm: 'mail', leg: 'cloth',
   },
+  samurai: {
+    name: '侍', era: '16世紀・日本の当世具足', def: 0.68, spd: 1.02, shield: 'heater', trim: 'gold', proxyMetal: 0x1c1512,
+    desc: '黒漆の板を軍の色の糸で威した鎧。金の鍬形を立てた筋兜、赤漆の面頬、肩に大きな大袖、腰に広がる草摺。板金鎧より軽く、身のこなしが良い。',
+    helm: 'kabuto', torso: 'do', arm: 'kote', leg: 'suneate',
+  },
 };
 export const ARMOR_IDS = Object.keys(ARMORS);
 
@@ -571,6 +576,7 @@ export const WEAPONS = {
   bow: { name: '長弓', desc: 'イングランドの長弓（約1.8m）。左クリックで引き絞って放つ。矢は照準の先へ飛び、遠いほど山なりに落ちる。鎧を貫く鏃（ボドキン）。頭に当てれば一撃で倒す。近づかれると防ぎにくい。', dmg: 60, range: 2.2, cd: 0.95, maxHits: 1, cone: 0.5, swing: 'draw', bow: true, block: 0.6 },
   lance: { name: 'ランス', desc: '騎乗突撃用の長槍。馬の速さがそのまま威力になり、全速力なら鎧ごと貫く。徒歩でも槍として使える。', dmg: 38, range: 4.9, cd: 0.8, maxHits: 3, pierce: true, cone: 0.75, swing: 'thrust', shield: true, lance: true, block: 0.15 },
   dual: { name: '双剣', desc: '左右の手に一振りずつ。右、左と途切れなく斬りつける手数の武器。身軽だが盾がなく、守りは薄い。', dmg: 23, range: 2.6, cd: 0.32, maxHits: 4, cone: 0.1, swing: 'dual', twin: true, spd: 1.1, block: 0.4 },
+  katana: { name: '刀', desc: '反りのある片刃の刀。両手で握り、鋭い斬撃をすばやく繰り出す。鎧の薄い相手（弓兵や鎖・布の鎧）は深く斬る（×1.4）が、盾兵・大楯兵の厚い鎧には刃が通りにくい（×0.8）。', dmg: 33, range: 2.8, cd: 0.42, maxHits: 3, cone: 0.25, swing: 'kata', twoHand: true, cut: 1.4, block: 0.35 },
   dagger: { name: '短剣', desc: '鎧の隙間を突くロンデル・ダガー。間合いは短いが、とても速く、足も速くなる。背中から刺すと威力が2.5倍。', dmg: 27, range: 2.0, cd: 0.26, maxHits: 1, cone: 0.35, swing: 'stab', pierce: true, back: 2.5, spd: 1.25, block: 0.6 },
   // 「将は指揮に専念」ルールのときだけ持つ（武具画面には出さない）
   baton: { name: '指揮杖', desc: '将が持つ指揮の杖。戦うための物ではない。', dmg: 0, range: 0, cd: 1, maxHits: 0, cone: 0, swing: 'diag', cmd: true, block: 0.5 },
@@ -634,6 +640,25 @@ const WPN_BUILD = {
     const g = tube([[0, -0.1, 0.1], [0, -0.06, 0.075], [0, 0, 0.07], [0, 0.06, 0.075], [0, 0.1, 0.1]], 0.011, d ? 14 : 6, d ? 6 : 4); gb.add(g, 'gold'); // 切っ先側へ反った鍔
     addAlongZ(gb, cyl(0.016, 0.018, 0.15, 8), -0.005, 'leatherD'); if (d) for (let i = 0; i < 4; i++) gb.add(X(tor(0.0175, 0.0025, 4, 10), [0, 0, -0.06 + i * 0.035]), 'gold');
     gb.add(X(sph(0.027, 10, 8), [0, 0, -0.095]), 'gold'); gb.add(X(tube([[0, 0, -0.11], [0, 0.03, -0.15], [0, 0.02, -0.22]], 0.008, 6, 4)), 'cloth');
+  },
+  katana(gb, d) { // 刀：反りのある刀身（刃が +y、峰が -y。切っ先は峰の側へ反る）、丸い鍔、白い鮫皮に黒い柄巻き
+    const L = 0.74, z0 = 0.055, n = d ? 28 : 8, sori = 0.03, cen = t => -sori * t * t, wid = t => 0.033 - 0.007 * t;
+    const sh = new THREE.Shape(), band = new THREE.Shape(), tk = 0.9, E = 1; // E：刃の側（+1 で +y＝拳の指関節の側。三人称の握りではこれで刃が下・前を向く）
+    sh.moveTo(E * (cen(0) - wid(0) / 2), 0); for (let i = 0; i <= n; i++) { const t = i / n * tk; sh.lineTo(E * (cen(t) + wid(t) / 2), t * L); }
+    const ex = cen(tk) + wid(tk) / 2, sp = cen(1) - wid(1) / 2 + 0.003; sh.quadraticCurveTo(E * (ex - 0.002), L * 0.985, E * (sp), L); // 切っ先（ふくら）
+    for (let i = n; i >= 0; i--) { const t = i / n; sh.lineTo(E * (cen(t) - wid(t) / 2), t * L); } sh.closePath();
+    const b = ext(sh, 0.0065, 0.0025, d ? 6 : 3); b.applyMatrix4(LEN_Z); X(b, [-0.00325, 0, z0]); gb.add(b, 'steel');
+    band.moveTo(E * (cen(0) + wid(0) * 0.12), 0); for (let i = 0; i <= n; i++) { const t = i / n * tk; band.lineTo(E * (cen(t) + wid(t) / 2), t * L); } // 刃文（刃の側の白い帯）
+    for (let i = n; i >= 0; i--) { const t = i / n * tk; band.lineTo(E * (cen(t) + wid(t) * (0.12 + 0.06 * Math.sin(t * 40))), t * L); } band.closePath();
+    const bb = ext(band, 0.0072, 0, 1); bb.applyMatrix4(LEN_Z); X(bb, [-0.0036, 0, z0]); gb.add(bb, 'steelL');
+    gb.add(X(box(0.012, 0.036, 0.03), [0, 0, z0 - 0.005]), 'gold'); // はばき
+    addAlongZ(gb, cyl(0.045, 0.045, 0.009, d ? 24 : 8), 0.034, 'black'); if (d) gb.add(X(tor(0.045, 0.003, 4, 24), [0, 0, 0.034]), 'gold'); // 鍔
+    addAlongZ(gb, cyl(0.018, 0.018, 0.012, 8), 0.024, 'gold'); // 切羽
+    addAlongZ(gb, cyl(0.0165, 0.0175, 0.27, d ? 10 : 6), -0.115, 'white'); // 柄（鮫皮）
+    if (d) for (const ph of [0, Math.PI]) for (const dir of [1, -1]) { const pts = []; for (let i = 0; i <= 40; i++) { const z = 0.015 - 0.26 * i / 40, a = ph + dir * z * 48; pts.push([Math.cos(a) * 0.0185, Math.sin(a) * 0.0185, z]); } gb.add(tube(pts, 0.0032, 60, 4), 'black'); } // 菱形の柄巻き
+    else addAlongZ(gb, cyl(0.0185, 0.0185, 0.2, 6), -0.115, 'black');
+    addAlongZ(gb, cyl(0.019, 0.017, 0.022, d ? 10 : 6), -0.255, 'black'); // 柄頭
+    if (d) for (const sy of [1, -1]) gb.add(X(box(0.006, 0.012, 0.03), [sy * 0.019, 0, -0.12]), 'gold'); // 目貫
   },
   dagger(gb, d) { // ロンデル・ダガー：円い鍔と柄頭、細く鋭い刃
     const b = ext(bladeShape(0.034, 0.36, 0.16), 0.007, 0.003, d ? 10 : 5); b.applyMatrix4(LEN_Z); X(b, [-0.0035, 0, 0.06]); gb.add(b, 'steelL');
@@ -796,7 +821,7 @@ function proxyColors(team, armorId) {
 }
 export function buildProxy(team, armorId, kind) {
   const set = ARMORS[armorId] || {}, ctx = makeCtx(team, set, false), PC = proxyColors(team, armorId), pal0 = ctx.pal;
-  ctx.pal = n => n === 'teamC' ? pal0('cloth') : n === 'cloth' && PC.cloth !== null ? [PC.cloth, 0, 0.85, 5] : n === 'metal' && PC.metal !== null ? [PC.metal, 1, 0.35, 1] : pal0(n);
+  ctx.pal = n => n === 'teamC' ? pal0('cloth') : n === 'cloth' && PC.cloth !== null ? [PC.cloth, 0, 0.85, 5] : n === 'metal' && set.proxyMetal ? [set.proxyMetal, 0.2, 0.4, 7] : n === 'metal' && PC.metal !== null ? [PC.metal, 1, 0.35, 1] : pal0(n);
   const gb = new GB(ctx);
   const rideY = kind.mounted ? 0.95 : 0, lo = !!kind.lo, C = n => lo ? 4 : n; // lo：もっと遠く用（さらに軽く） // 騎乗：人は馬の背の高さへ
   const P = (g, p, r, s) => X(g, [p[0], p[1] + rideY, p[2]], r, s);
