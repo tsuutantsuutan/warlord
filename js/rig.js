@@ -13,71 +13,48 @@ const easeOut = t => t <= 0 ? 0 : t >= 1 ? 1 : 1 - (1 - t) * (1 - t) * (1 - t);
 const frac = x => x - Math.floor(x);
 
 // ------------------------------------------------------------------
-// 攻撃の動き：キーフレーム [時刻(0-1), 姿勢, 'snap'なら素早く]
-// 構え → 振りかぶり(タメ) → 振り抜き(踏み込み) → 余韻 → 構え
+// 構えと攻撃：武器ごとに「握りの位置 p」と「刃の向き d」で決める（単位 m、原点は腰、+z 前、+y 上、右手側は -x）。
+// 腕は肩から手までを逆算して解くので、手は必ず柄を握る。両手武器の左手は柄に沿って GRIP_L だけ離れた所。
 // ------------------------------------------------------------------
-export const SWINGS = {
-  diag: { dur: 0.6, hit: 0.46,
-    idle: { shR: -0.45, elR: -1.15, wP: -1.1, wY: -0.1 },
-    ready: { shR: -0.8, elR: -1.3, wP: -0.7, wY: -0.25 },
-    keys: [[0.3, { shR: -2.75, elR: -0.75, wP: -2.5, wY: -0.7, twist: -0.5, lean: -0.06, drop: 0.02, side: -0.06 }],
-      [0.42, { shR: -1.55, elR: -0.3, wP: -0.55, wY: 0.1, twist: 0.0, lean: 0.12, lunge: 0.14, drop: -0.03 }, 'snap'],
-      [0.52, { shR: -0.55, elR: -0.12, wP: 0.75, wY: 0.9, twist: 0.5, lean: 0.24, lunge: 0.24, drop: -0.08, side: 0.06 }, 'snap'],
-      [0.74, { shR: -0.5, elR: -0.45, wP: 0.45, wY: 0.6, twist: 0.32, lean: 0.14, lunge: 0.14, drop: -0.05 }]] },
-  kata: { dur: 0.5, hit: 0.46, two: true, // 刀：中段の構え → 頭上へ振りかぶる → 右上から左下へ袈裟に斬り下ろす → 中段へ戻る
-    idle: { shR: -0.4, elR: -1.25, wP: -0.75, wY: 0.0 },
-    ready: { shR: -0.55, elR: -1.25, wP: -0.7, wY: -0.05 },
-    keys: [[0.3, { shR: -2.85, elR: -1.0, wP: -2.35, wY: -0.3, twist: -0.35, lean: -0.08, drop: 0.03, side: -0.04 }],
-      [0.42, { shR: -2.0, elR: -0.35, wP: -0.95, wY: 0.1, twist: 0.0, lean: 0.1, lunge: 0.16, drop: -0.02 }, 'snap'],
-      [0.52, { shR: -0.75, elR: -0.12, wP: 0.35, wY: 0.55, twist: 0.4, lean: 0.26, lunge: 0.32, drop: -0.1, side: 0.05 }, 'snap'],
-      [0.74, { shR: -0.65, elR: -0.4, wP: 0.15, wY: 0.4, twist: 0.25, lean: 0.15, lunge: 0.18, drop: -0.06 }]] },
-  sweep: { dur: 0.95, hit: 0.52, two: true,
-    idle: { shR: -0.55, elR: -1.25, wP: -0.75, wY: -0.35 },
-    ready: { shR: -0.95, elR: -1.1, wP: -0.35, wY: -0.6, wR: 0.5 },
-    keys: [[0.36, { twist: -1.05, wY: -1.85, wP: -0.3, shR: -1.45, elR: -0.95, wR: 1.25, lean: -0.06, drop: 0.04, side: -0.08 }],
-      [0.48, { twist: -0.15, wY: -0.25, wP: -0.12, shR: -1.35, elR: -0.5, wR: 1.3, lunge: 0.16 }, 'snap'],
-      [0.6, { twist: 0.95, wY: 1.65, wP: -0.05, shR: -1.25, elR: -0.35, wR: 1.3, lean: 0.16, lunge: 0.28, drop: -0.1, side: 0.1 }, 'snap'],
-      [0.8, { twist: 0.6, wY: 1.15, wP: -0.3, shR: -1.0, elR: -0.7, wR: 0.8, lean: 0.08, lunge: 0.12 }]] },
-  over: { dur: 0.85, hit: 0.56,
-    idle: { shR: -0.5, elR: -1.2, wP: -1.25, wY: -0.05 },
-    ready: { shR: -0.95, elR: -1.25, wP: -1.5, wY: -0.15 },
-    keys: [[0.38, { shR: -3.05, elR: -0.95, wP: -2.85, twist: -0.3, lean: -0.18, drop: 0.04 }],
-      [0.5, { shR: -1.8, elR: -0.3, wP: -1.0, twist: 0, lean: 0.12, lunge: 0.12 }, 'snap'],
-      [0.6, { shR: -0.75, elR: -0.12, wP: 0.42, twist: 0.18, lean: 0.3, lunge: 0.26, drop: -0.12 }, 'snap'],
-      [0.82, { shR: -0.7, elR: -0.35, wP: 0.28, lean: 0.18, lunge: 0.15, drop: -0.07 }]] },
-  thrust: { dur: 0.65, hit: 0.5, two: true,
-    idle: { shR: -0.35, elR: -1.45, wP: -0.12, wY: 0.12 },
-    ready: { shR: -0.5, elR: -1.5, wP: -0.05, wY: 0.1, lean: 0.1 },
-    keys: [[0.34, { shR: 0.15, elR: -1.8, lean: -0.08, lunge: -0.1, twist: -0.3, drop: 0.02 }],
-      [0.5, { shR: -1.32, elR: -0.08, lean: 0.24, lunge: 0.4, twist: 0.22, drop: -0.06 }, 'snap'],
-      [0.72, { shR: -1.1, elR: -0.3, lean: 0.15, lunge: 0.26 }]] },
-  dual: { dur: 0.34, hit: 0.46, twin: true,
-    idle: { shR: -0.5, elR: -1.2, wP: -0.9, wY: 0.1, shL: -0.5, elL: -1.2 }, ready: { shR: -0.85, elR: -1.25, wP: -0.6, wY: 0.1, shL: -0.85, elL: -1.25 },
-    keys: [[0.26, { shR: -2.5, elR: -0.85, wP: -2.2, wY: -0.5, twist: -0.5, drop: 0.02 }], [0.5, { shR: -0.7, elR: -0.15, wP: 0.6, wY: 0.8, twist: 0.55, lean: 0.2, lunge: 0.2, drop: -0.06, shL: -0.3 }, 'snap'], [0.75, { shR: -0.6, elR: -0.5, wP: 0.3, wY: 0.5, twist: 0.35, lean: 0.12, lunge: 0.12 }]] },
-  dualL: { dur: 0.34, hit: 0.46, twin: true,
-    idle: { shR: -0.5, elR: -1.2, wP: -0.9, wY: 0.1, shL: -0.5, elL: -1.2 }, ready: { shR: -0.85, elR: -1.25, wP: -0.6, wY: 0.1, shL: -0.85, elL: -1.25 },
-    keys: [[0.26, { shL: -2.5, elL: -0.85, rollL: 0.4, twist: 0.5, drop: 0.02 }], [0.5, { shL: -0.6, elL: -0.15, rollL: -0.35, twist: -0.55, lean: 0.2, lunge: 0.2, drop: -0.06 }, 'snap'], [0.75, { shL: -0.6, elL: -0.5, rollL: -0.15, twist: -0.35, lean: 0.12, lunge: 0.12 }]] },
-  stab: { dur: 0.28, hit: 0.48,
-    idle: { shR: -0.45, elR: -1.5, wP: -0.35, wY: 0.05 }, ready: { shR: -0.7, elR: -1.6, wP: -0.2, wY: 0.05 },
-    keys: [[0.28, { shR: 0.1, elR: -1.9, wP: -0.1, twist: -0.4 }], [0.5, { shR: -1.4, elR: -0.1, wP: 0, twist: 0.45, lean: 0.25, lunge: 0.34, drop: -0.06 }, 'snap'], [0.75, { shR: -1.0, elR: -0.6, lean: 0.12, lunge: 0.18 }]] },
-  couch: { dur: 0.6, hit: 0.42,
-    idle: { shR: -0.2, elR: -1.35, wP: -0.05, wY: 0.18 },
-    ready: { shR: -0.25, elR: -1.3, wP: -0.02, wY: 0.16 },
-    keys: [[0.4, { lean: 0.38, shR: -0.45, elR: -1.15 }, 'snap'], [0.7, { lean: 0.26 }]] },
-  draw: { dur: 1.0, hit: 0.62, bow: true,
-    idle: { shL: -0.5, elL: -0.9, shR: -0.4, elR: -0.8, wP: -1.2 },
-    ready: { shL: -0.7, elL: -0.7, shR: -0.5, elR: -1.0, wP: -1.3 },
-    keys: [[0.3, { shL: -1.55, elL: -0.05, rollL: 0.12, shR: -1.45, elR: -1.6, wP: -1.57, twist: 0.45 }],
-      [0.52, { shL: -1.56, elL: -0.03, rollL: 0.12, shR: -1.5, elR: -2.45, wP: -1.57, twist: 0.55, head: -0.06 }],
-      [0.62, { shL: -1.56, elL: -0.03, rollL: 0.12, shR: -1.5, elR: -2.45, wP: -1.57, twist: 0.55, head: -0.06 }],
-      [0.67, { shL: -1.5, elL: -0.05, rollL: 0.12, shR: -1.2, elR: -1.9, rollR: -0.55, wP: -1.5, twist: 0.5 }, 'snap'],
-      [0.85, { shL: -1.0, elL: -0.4, shR: -0.7, elR: -1.0, wP: -1.3, twist: 0.2 }]] },
+export const SWINGS = { diag: { dur: 0.6, hit: 0.46 }, kata: { dur: 0.5, hit: 0.46 }, sweep: { dur: 0.95, hit: 0.52 }, over: { dur: 0.85, hit: 0.56 }, thrust: { dur: 0.65, hit: 0.5 },
+  dual: { dur: 0.34, hit: 0.46, twin: true }, dualL: { dur: 0.34, hit: 0.46, twin: true }, stab: { dur: 0.28, hit: 0.48 }, couch: { dur: 0.6, hit: 0.42 }, draw: { dur: 1.0, hit: 0.62, bow: true } };
+// 1つの姿勢 = { p, d, L=左手の位置（柄から離すとき）, dl=左手で握る物の向き, lw=左手が柄を握る割合, b=[ひねり, 前傾, 踏み込み, 沈み, 横傾き] }
+const K = (p, d, b, o) => { const l = Math.hypot(...d); return { p, d: d.map(v => v / l), L: [0.27, -0.09, 0.06], dl: [-0.85, 0.05, 0.5], lw: 1, b: b || [0, 0, 0, 0, 0], ...o }; };
+const cut = (rows, o) => rows.map(([t, p, d, b]) => [t, K(p, d, b, o)]);
+const CUT1 = o => cut([[0.3, [-0.3, 0.56, 0.02], [-0.3, 0.55, -0.78], [-0.55, -0.05, 0, 0.02, -0.05]], [0.41, [-0.26, 0.5, 0.42], [-0.32, 0.78, 0.54], [-0.05, 0.1, 0.14, -0.03, 0]], [0.48, [-0.08, 0.25, 0.6], [0.2, 0.08, 0.97], [0.3, 0.18, 0.22, -0.06, 0.03]], [0.57, [0.1, 0.04, 0.42], [0.74, -0.45, 0.5], [0.5, 0.2, 0.24, -0.08, 0.05]], [0.76, [0.06, 0.05, 0.38], [0.66, -0.3, 0.68], [0.32, 0.13, 0.14, -0.05, 0.02]]], o);
+const LANCE_L = [0.08, 0.06, 0.38]; // 手綱を持つ左手
+const STANCE = {
+  longsword: { lead: 'L', idle: K([-0.13, 0.03, 0.33], [-0.12, 0.72, 0.68]), ready: K([-0.07, 0.15, 0.4], [0.06, 0.56, 0.82], [-0.12, 0.08, 0, 0, 0]), block: K([0.03, 0.36, 0.4], [-0.76, 0.62, 0.12], [-0.1, 0.02, 0, 0, 0]),
+    keys: cut([[0.3, [-0.17, 0.6, 0.06], [-0.25, 0.6, -0.76], [-0.5, -0.06, 0, 0.02, -0.05]], [0.41, [-0.12, 0.52, 0.42], [-0.26, 0.82, 0.5], [-0.05, 0.1, 0.14, -0.03, 0]], [0.48, [0.0, 0.24, 0.55], [0.12, 0.08, 0.99], [0.25, 0.2, 0.24, -0.06, 0.03]], [0.57, [0.12, 0.03, 0.4], [0.58, -0.5, 0.64], [0.45, 0.22, 0.26, -0.09, 0.05]], [0.76, [0.09, 0.05, 0.37], [0.5, -0.3, 0.8], [0.28, 0.14, 0.15, -0.05, 0.02]]]) },
+  katana: { lead: 'L', idle: K([-0.06, 0.02, 0.35], [0.0, 0.42, 0.9]), ready: K([-0.03, 0.11, 0.42], [0.0, 0.42, 0.91], [-0.08, 0.06, 0, 0, 0]), block: K([0.03, 0.36, 0.4], [-0.78, 0.6, 0.1], [-0.1, 0.02, 0, 0, 0]),
+    keys: cut([[0.29, [-0.08, 0.66, 0.12], [-0.12, 0.62, -0.77], [-0.3, -0.07, 0, 0.03, -0.03]], [0.4, [-0.05, 0.57, 0.43], [-0.1, 0.88, 0.46], [0, 0.1, 0.18, -0.02, 0]], [0.47, [0.0, 0.26, 0.56], [0.06, 0.1, 0.99], [0.18, 0.2, 0.3, -0.06, 0.02]], [0.56, [0.08, 0.02, 0.42], [0.36, -0.52, 0.78], [0.34, 0.22, 0.32, -0.1, 0.04]], [0.76, [0.05, 0.05, 0.4], [0.28, -0.2, 0.94], [0.2, 0.14, 0.18, -0.06, 0.02]]]) },
+  arming: { lead: 'L', idle: K([-0.3, -0.03, 0.22], [-0.06, 0.6, 0.8], null, { lw: 0 }), ready: K([-0.27, 0.22, 0.31], [0.1, 0.8, 0.6], [-0.18, 0.08, 0, 0, 0], { lw: 0, L: [0.18, 0.2, 0.32] }), block: K([-0.29, 0.26, 0.2], [0.02, 0.92, 0.38], [-0.1, 0.1, 0, 0, 0], { lw: 0 }), keys: CUT1({ lw: 0, L: [0.2, 0.16, 0.24] }) },
+  dagger: { lead: 'L', idle: K([-0.29, -0.05, 0.17], [0.02, 0.25, 0.97], null, { lw: 0 }), ready: K([-0.22, 0.17, 0.33], [0.12, 0.3, 0.95], [-0.15, 0.12, 0, 0, 0], { lw: 0, L: [0.14, 0.27, 0.36], dl: [-0.3, 0.9, 0.3] }), block: K([-0.08, 0.32, 0.38], [0.45, 0.88, 0.1], [0, 0.05, 0, 0, 0], { lw: 0, L: [0.16, 0.24, 0.34], dl: [-0.3, 0.9, 0.3] }),
+    keys: cut([[0.28, [-0.27, 0.17, 0.06], [0.06, 0.12, 0.99], [-0.45, 0.02, 0, 0, 0]], [0.48, [-0.03, 0.36, 0.64], [0, 0.04, 1], [0.45, 0.24, 0.32, -0.06, 0]], [0.72, [-0.12, 0.28, 0.46], [0.06, 0.15, 0.98], [0.15, 0.14, 0.18, -0.03, 0]]], { lw: 0, L: [0.18, 0.2, 0.24], dl: [-0.3, 0.9, 0.3] }) },
+  mace: { lead: 'L', idle: K([-0.31, -0.02, 0.2], [-0.08, 0.62, 0.78], null, { lw: 0 }), ready: K([-0.29, 0.28, 0.24], [0.04, 0.96, 0.28], [-0.2, 0.08, 0, 0, 0], { lw: 0, L: [0.18, 0.2, 0.32] }), block: K([-0.3, 0.26, 0.18], [0.02, 0.95, 0.3], [-0.1, 0.1, 0, 0, 0], { lw: 0 }),
+    keys: cut([[0.38, [-0.28, 0.6, -0.02], [-0.1, 0.45, -0.89], [-0.45, -0.1, 0, 0.03, -0.04]], [0.5, [-0.24, 0.56, 0.4], [-0.05, 0.88, 0.46], [-0.05, 0.1, 0.12, -0.03, 0]], [0.58, [-0.14, 0.22, 0.58], [0.05, 0.0, 1], [0.25, 0.24, 0.22, -0.08, 0]], [0.67, [-0.08, 0.05, 0.46], [0.14, -0.55, 0.82], [0.32, 0.26, 0.24, -0.1, 0]], [0.83, [-0.1, 0.07, 0.42], [0.1, -0.25, 0.96], [0.2, 0.15, 0.14, -0.06, 0]]], { lw: 0, L: [0.2, 0.16, 0.22] }) },
+  // 長柄：立っている間は右脇に立て、戦うときは右足・右肩を前に出した半身で、左手を腰の横に置く
+  glaive: { lead: 'R', idle: K([-0.32, 0.12, 0.2], [0.0, 1, 0.03], null, { lw: 0 }), ready: K([0.08, 0.19, 0.44], [-0.24, 0.26, 0.93], [0.7, 0.07, 0, 0, 0]), block: K([-0.2, 0.38, 0.4], [-0.94, 0.32, 0.06], [0.15, 0, 0, 0, 0]),
+    keys: cut([[0.36, [-0.36, 0.3, 0.12], [-0.92, 0.16, -0.36], [-0.75, -0.03, 0, 0.02, -0.06]], [0.46, [-0.22, 0.28, 0.44], [-0.62, 0.08, 0.78], [-0.2, 0.06, 0.14, -0.02, 0]], [0.53, [0.02, 0.26, 0.54], [0.12, 0.02, 0.99], [0.3, 0.12, 0.24, -0.06, 0.04]], [0.63, [0.26, 0.25, 0.38], [0.92, 0.0, 0.38], [0.75, 0.14, 0.26, -0.08, 0.07]], [0.8, [0.2, 0.22, 0.4], [0.62, 0.16, 0.77], [0.72, 0.1, 0.14, -0.04, 0.02]]]) },
+  poleaxe: { lead: 'R', idle: K([-0.32, 0.12, 0.2], [0.0, 1, 0.03], null, { lw: 0 }), ready: K([0.06, 0.22, 0.43], [-0.2, 0.42, 0.88], [0.6, 0.07, 0, 0, 0]), block: K([-0.2, 0.38, 0.4], [-0.94, 0.32, 0.06], [0.15, 0, 0, 0, 0]),
+    keys: cut([[0.38, [-0.12, 0.68, 0.14], [-0.04, 0.7, -0.71], [0.05, -0.14, 0, 0.04, 0]], [0.49, [-0.06, 0.64, 0.42], [0, 0.96, 0.27], [0.2, 0.06, 0.12, -0.02, 0]], [0.57, [0.02, 0.36, 0.58], [0.0, 0.1, 0.99], [0.35, 0.22, 0.24, -0.07, 0]], [0.67, [0.05, 0.18, 0.5], [0.0, -0.36, 0.93], [0.45, 0.28, 0.27, -0.11, 0]], [0.84, [0.07, 0.17, 0.46], [-0.06, -0.12, 0.99], [0.5, 0.16, 0.15, -0.06, 0]]]) },
+  lance: { lead: 'R', idle: K([-0.32, 0.1, 0.18], [0.0, 1, 0.06], null, { lw: 0 }), ready: K([-0.27, 0.13, 0.16], [0.05, 0.06, 1], [0.12, 0.08, 0, 0, 0], { lw: 0, L: LANCE_L }), block: K([-0.29, 0.16, 0.12], [0.05, 0.14, 0.99], null, { lw: 0, L: LANCE_L }),
+    keys: cut([[0.22, [-0.28, 0.14, 0.08], [0.05, 0.05, 1], [-0.08, 0.1, 0, 0, 0]], [0.42, [-0.24, 0.17, 0.3], [0.05, 0.01, 1], [0.28, 0.36, 0, 0, 0]], [0.7, [-0.25, 0.15, 0.24], [0.05, 0.03, 1], [0.2, 0.24, 0, 0, 0]]], { lw: 0, L: LANCE_L }) },
+  // 弓：p,d は左手と弓の縦（上の弭の向き）、L は弦を引く右手
+  bow: { lead: 'L', bow: true, idle: K([0.27, 0.0, 0.24], [-0.28, 0.86, 0.42], null, { lw: 0, L: [-0.27, -0.08, 0.07] }), ready: K([0.15, 0.16, 0.42], [-0.3, 0.94, 0.1], [-0.45, 0.02, 0, 0, 0], { lw: 0, L: [0.03, 0.14, 0.24], dl: [-0.3, 0.94, 0.1] }), block: K([0.15, 0.16, 0.42], [-0.3, 0.94, 0.1], null, { lw: 0 }),
+    keys: [[0.24, K([0.08, 0.42, 0.6], [-0.06, 1, 0], [-0.75, 0, 0, 0, 0], { lw: 0, L: [0.04, 0.42, 0.41], dl: [0, 1, 0] })], [0.52, K([0.07, 0.43, 0.63], [-0.04, 1, 0], [-1.05, -0.02, 0, 0, 0], { lw: 0, L: [-0.1, 0.47, 0.03], dl: [0, 1, 0] })], [0.62, K([0.07, 0.43, 0.63], [-0.04, 1, 0], [-1.05, -0.02, 0, 0, 0], { lw: 0, L: [-0.1, 0.47, 0.03], dl: [0, 1, 0] })], [0.67, K([0.08, 0.42, 0.62], [-0.04, 0.98, 0.18], [-1.1, -0.03, 0, 0, 0], { lw: 0, L: [-0.27, 0.45, -0.1], dl: [0, 1, 0] })], [0.86, K([0.14, 0.24, 0.48], [-0.2, 0.96, 0.15], [-0.6, 0, 0, 0, 0], { lw: 0, L: [-0.2, 0.12, 0.16] })]] },
+  baton: { lead: 'L', idle: K([-0.29, -0.02, 0.24], [0.1, 0.5, 0.86], null, { lw: 0 }), ready: K([-0.26, 0.2, 0.32], [0.05, 0.7, 0.7], null, { lw: 0 }), keys: CUT1({ lw: 0 }) },
+  none: { lead: 'L', idle: K([-0.27, -0.09, 0.06], [0, 0.1, 1], null, { lw: 0 }), ready: K([-0.2, 0.15, 0.3], [0, 0.8, 0.6], null, { lw: 0 }), keys: CUT1({ lw: 0 }) },
 };
+STANCE.spear = { ...STANCE.glaive, ready: K([0.1, 0.2, 0.42], [-0.2, 0.1, 0.97], [0.8, 0.09, 0, 0, 0]), keys: cut([[0.32, [0.14, 0.2, 0.22], [-0.16, 0.07, 0.98], [0.5, 0.0, -0.08, 0, 0]], [0.5, [0.03, 0.31, 0.68], [-0.06, 0.03, 1], [0.95, 0.22, 0.36, -0.07, 0]], [0.72, [0.06, 0.26, 0.56], [-0.12, 0.06, 0.99], [0.85, 0.14, 0.2, -0.04, 0]]]) };
+{ const ml = k => ({ ...k, L: [-k.p[0], k.p[1], k.p[2]], dl: [-k.d[0], k.d[1], k.d[2]], lw: 0 }), rd = K([-0.23, 0.18, 0.34], [0.08, 0.72, 0.7], [0, 0.1, 0, 0, 0]), g = ml(rd);
+  const R1 = CUT1({ lw: 0, L: [0.25, 0.2, 0.24], dl: g.dl }), L1 = R1.map(([t, k]) => [t, { ...k, p: [-0.25, 0.2, 0.24], d: rd.d, L: [-k.p[0], k.p[1], k.p[2]], dl: [-k.d[0], k.d[1], k.d[2]], b: [-k.b[0], k.b[1], k.b[2], k.b[3], -k.b[4]] }]);
+  const bk = K([-0.05, 0.33, 0.42], [0.62, 0.78, 0.05]); STANCE.dual = { lead: 'L', idle: ml(K([-0.29, 0.0, 0.24], [-0.04, 0.45, 0.9])), ready: g, block: { ...ml(bk), L: [0.05, 0.31, 0.37] }, keys: R1, keysL: L1 }; }
+const REINS = [0.08, 0.06, 0.38];
+// 盾：肘の位置 E と盾の向き（左向きの角度, 傾き）。前腕を盾の裏の革帯に通す
+const SHD = { idle: [0.27, 0.17, 0.07, 0.8, -0.16, -0.06], ready: [0.28, 0.24, 0.2, 0.32, -0.2, 0.0], block: [0.26, 0.34, 0.24, 0.08, -0.06, 0.0] };
 export const WEAPON_SWING = { arming: 'diag', longsword: 'diag', glaive: 'sweep', poleaxe: 'over', mace: 'over', lance: 'couch', spear: 'thrust', bow: 'draw', baton: 'diag', dual: 'dual', dagger: 'stab', katana: 'kata' };
-const KEYS = ['shR', 'elR', 'wP', 'wY', 'wR', 'twist', 'lean', 'lunge', 'drop', 'side', 'shL', 'elL', 'rollL', 'rollR', 'head'];
-
-const P0 = { lean: 0, twist: 0, side: 0, head: 0, headY: 0, drop: 0, lunge: 0, sway: 0, shR: 0, shL: 0, rollR: -0.14, rollL: 0.14, elR: 0, elL: 0,
-  hipR: 0, hipL: 0, kneeR: 0.05, kneeL: 0.05, abdR: 0.03, abdL: 0.03, wP: 0, wY: 0, wR: 0, sY: 1.25, sP: 0, bowLeft: false, fall: 0, fallDir: 1, fallSide: 0, wDrop: false, twL: 0, cape: 0, two: false };
+const P0 = { lean: 0, twist: 0, side: 0, head: 0, headY: 0, drop: 0, lunge: 0, sway: 0, armR: 0, armL: 0, hipR: 0, hipL: 0, kneeR: 0.05, kneeL: 0.05, abdR: 0.03, abdL: 0.03, amt: 0, run: 0, look: 0, ready: 0, block: 0, fall: 0, fallDir: 1, fallSide: 0, wDrop: false, cape: 0 };
 export function newPose() { return { ...P0 }; }
 
 // 歩幅に合わせて足の位相を進める（足が滑らない）。向きを変えるだけでも足踏みする
@@ -134,87 +111,55 @@ export function poseHorse(h, O) {
 // ------------------------------------------------------------------
 // 両手武器の左手の位置（柄の軸に沿った、右手からの距離。負=石突き側）
 export const GRIP_L = { longsword: -0.17, katana: -0.16, glaive: -0.55, poleaxe: -0.48, spear: -0.6, bow: null, arming: null, mace: null, lance: null, baton: null };
-function sampleSwing(sw, k, base, out) {
-  let prevT = 0, prev = base;
-  for (let i = 0; i <= sw.keys.length; i++) {
-    const [kt, pose, mode] = i < sw.keys.length ? sw.keys[i] : [1, base, null];
-    if (k <= kt) { const f = (k - prevT) / Math.max(1e-4, kt - prevT), w = mode === 'snap' ? easeOut(f) : sstep(f);
-      for (const key of KEYS) { const a = prev[key] ?? base[key], b = pose[key] ?? base[key]; out[key] = L(a, b, w); } return out; }
-    prevT = kt; prev = { ...base, ...pose };
-  }
-  for (const key of KEYS) out[key] = base[key]; return out;
-}
-const _sA = {}, _sB = {}, _sC = {};
-// 2関節の脚を、足首の目標位置から逆算する（股の角度, 膝の角度）
-function legIK(dy, dz, a, b) { const d = clamp(Math.hypot(dy, dz), 0.25, a + b - 0.002), phi = Math.atan2(-dz, -dy);
-  const beta = Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)), knee = Math.PI - Math.acos(clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1)); return [phi - beta, knee]; }
-
+const newKey = () => ({ p: [0, 0, 0], d: [0, 0, 1], L: [0, 0, 0], dl: [0, 0, 1], lw: 0, b: [0, 0, 0, 0, 0] });
+function mixKey(o, a, b, t) { for (let i = 0; i < 3; i++) { o.p[i] = L(a.p[i], b.p[i], t); o.d[i] = L(a.d[i], b.d[i], t); o.L[i] = L(a.L[i], b.L[i], t); o.dl[i] = L(a.dl[i], b.dl[i], t); } for (let i = 0; i < 5; i++) o.b[i] = L(a.b[i], b.b[i], t); o.lw = L(a.lw, b.lw, t); return o; }
+// 攻撃の途中の姿勢：点と点を、速度が途切れない曲線（Catmull-Rom）でつなぐ
+const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+function sampleKeys(keys, base, k, o) { const n = keys.length, T0 = i => i < 0 ? 0 : i >= n ? 1 : keys[i][0], Q = i => i < 0 || i >= n ? base : keys[i][1]; let i = 0; while (i < n && k > keys[i][0]) i++; const a = T0(i - 1), b = T0(i), t = clamp((k - a) / Math.max(1e-4, b - a), 0, 1);
+  if (i === 0 || i === n) return mixKey(o, Q(i - 1), Q(i), sstep(t)); const A = Q(i - 2), B = Q(i - 1), C = Q(i), D = Q(i + 1); mixKey(o, B, C, t); for (let c = 0; c < 3; c++) { o.p[c] = cr(A.p[c], B.p[c], C.p[c], D.p[c], t); o.d[c] = cr(A.d[c], B.d[c], C.d[c], D.d[c], t); o.L[c] = cr(A.L[c], B.L[c], C.L[c], D.L[c], t); } return o; }
+const _base = newKey(), _cur = newKey();
 export function poseParams(e, P, t = 0) {
   Object.assign(P, P0);
-  const sw = SWINGS[e.swing] || SWINGS.diag, seed = (e.id || 0) * 1.37, dead = e.alive === false;
-  let amt = 0;
+  const st = STANCE[e.wpn] || STANCE.none, seed = (e.id || 0) * 1.37, dead = e.alive === false;
+  // 構えの切り替えはなめらかに
+  const dt = e._pt === undefined || t === 0 ? 9 : clamp(t - e._pt, 0, 0.25); e._pt = t; const f = 1 - Math.exp(-dt * 11), rT = (e.ready || e.blocking || (e.anim > 0)) && !dead ? 1 : 0, bT = e.blocking && !dead ? 1 : 0;
+  e._rd = L(e._rd ?? rT, rT, f); e._bl = L(e._bl ?? bT, bT, f); const ready = P.ready = e._rd > 0.995 ? 1 : e._rd < 0.005 ? 0 : e._rd, block = P.block = e._bl < 0.005 ? 0 : e._bl;
+  P.look = e.look || 0; let amt = 0;
   // ---- 足まわり ----
-  if (e.mounted && !dead) { P.hipR = P.hipL = -1.22; P.kneeR = P.kneeL = 1.45; P.abdR = P.abdL = 0.42; }
+  if (e.mounted && !dead) { P.hipR = P.hipL = -0.8; P.kneeR = P.kneeL = 0.86; P.abdR = P.abdL = 0.7; }
   else if (!dead) {
-    const v = e.spd || 0, run = clamp((v - 3.2) / 2.5, 0, 1), ph = e.phase || 0, u = frac(ph / TAU); amt = clamp(v / 1.4, 0, 1);
+    const v = e.spd || 0, run = P.run = clamp((v - 3.2) / 2.5, 0, 1), ph = e.phase || 0, u = frac(ph / TAU); amt = P.amt = clamp(v / 1.4, 0, 1);
     const duty = L(0.6, 0.38, run), A = L(0.42, 0.72, run) * amt, kSw = L(1.0, 1.85, run) * amt, kSt = L(0.12, 0.4, run) * amt;
     const [hr, kr] = legCycle(u, duty, A, kSw, kSt), [hl, kl] = legCycle(frac(u + 0.5), duty, A, kSw, kSt);
     P.hipR = hr; P.kneeR = kr + 0.04; P.hipL = hl; P.kneeL = kl + 0.04;
     P.drop = -(L(0.025, 0.055, run) * Math.cos(ph * 2) + L(0.0, 0.03, run)) * amt;
-    P.twist = Math.sin(ph) * 0.1 * amt; P.side = Math.sin(ph) * 0.03 * amt; P.lean = 0.04 * amt + 0.2 * run;
-    P.shR = -hl * 0.65 * (1 - run * 0.2); P.shL = -hr * 0.65; P.elR = -0.25 - run * 0.95; P.elL = -0.25 - run * 0.95;
-    P.head = -P.lean * 0.6; P.cape = 0.06 + v * 0.07;
+    P.twist = Math.sin(ph) * 0.12 * amt; P.side = Math.sin(ph) * 0.03 * amt; P.lean = 0.04 * amt + 0.2 * run;
+    P.armR = hl; P.armL = hr; P.head = -P.lean * 0.6; P.cape = 0.06 + v * 0.07;
     const idle = 1 - amt; // 立ち止まり：呼吸・重心の左右移動・見回し
-    if (idle > 0) { P.lean += Math.sin(t * 1.7 + seed) * 0.014 * idle; P.sway = Math.sin(t * 0.45 + seed) * 0.03 * idle; P.side += Math.sin(t * 0.45 + seed) * 0.025 * idle;
-      P.headY = Math.sin(t * 0.31 + seed * 3) * 0.35 * idle * (Math.sin(t * 0.13 + seed) > 0.3 ? 1 : 0.2); }
+    if (idle > 0) { P.lean += Math.sin(t * 1.7 + seed) * 0.012 * idle; P.sway = Math.sin(t * 0.45 + seed) * 0.022 * idle; P.side += Math.sin(t * 0.45 + seed) * 0.02 * idle;
+      P.headY = Math.sin(t * 0.31 + seed * 3) * 0.35 * idle * (1 - ready) * (Math.sin(t * 0.13 + seed) > 0.3 ? 1 : 0.2); }
+    P.drop -= 0.075 * ready * (1 - amt * 0.6);
   }
-  // ---- 構え ----
-  const ready = (e.ready || e.blocking) && !dead ? 1 : 0, wk = (P.shR + 0.45) * 0.4;
-  for (const k of ['shR', 'elR', 'wP', 'wY', 'wR', 'shL', 'elL']) { const a = sw.idle[k], b = sw.ready[k]; if (a !== undefined || b !== undefined) P[k] = L(a ?? P[k], b ?? a ?? P[k], ready); }
-  if (!ready) P.shR += wk;
-  if (ready && !e.mounted) { P.drop -= 0.08; P.lean += 0.1 + (sw.ready.lean || 0); }
-  if (e.shieldKind && !sw.two && !sw.bow) { P.shL = L(-0.2, -0.75, ready); P.elL = L(-0.75, -1.55, ready); P.twL = L(0, -1.35, ready); }
-  else if (!sw.two && !sw.bow && !sw.twin) { P.shL = L(P.shL * 0.8 + 0.08, -0.4, ready); P.elL = L(-0.3, -0.9, ready); }
-  if (!dead) { P.wP += Math.sin(t * 1.1 + seed) * 0.025 * (1 - amt); P.wY += Math.sin(t * 0.8 + seed * 2) * 0.02 * (1 - amt); } // 剣先がわずかに揺れる
-  if ((sw.two || GRIP_L[e.wpn]) && !dead) P.side -= 0.025; // 重い武器の反対へ少し傾く
-  // ---- 攻撃：腰→肩→腕→武器の順に少しずつ遅れて動く ----
-  if (e.anim > 0 && !dead) {
-    const dur = e.animDur || sw.dur, k = clamp(1 - e.anim / dur, 0, 1), base = {};
-    for (const key of KEYS) base[key] = P[key];
-    sampleSwing(sw, clamp(k + 0.05, 0, 1), base, _sA); sampleSwing(sw, k, base, _sB); sampleSwing(sw, clamp(k - 0.05, 0, 1), base, _sC);
-    for (const key of ['twist', 'lean', 'side', 'drop', 'lunge']) P[key] = _sA[key];
-    for (const key of ['shR', 'shL', 'rollL', 'rollR', 'head']) P[key] = _sB[key];
-    P.elR = L(_sB.elR, _sC.elR, 0.5); P.elL = L(_sB.elL, _sC.elL, 0.5);
-    for (const key of ['wP', 'wY', 'wR']) P[key] = _sC[key];
-  }
-  // ---- 防御 ----
-  if (e.blocking && !dead) {
-    if (e.shieldKind) { P.shL = -0.95; P.elL = -1.6; P.twL = -1.45; P.lean += 0.08; }
-    else { P.shR = -1.3; P.elR = -1.3; P.wP = -0.15; P.wY = 1.5; P.wR = 1.4; }
-  }
+  // ---- 手の位置と刃の向き ----
+  const q = P.key = mixKey(_base, st.idle, st.ready, ready); if (block > 0 && st.block) mixKey(q, q, st.block, block);
+  if (e.mounted && !dead) { q.p[1] += 0.07 * q.lw; q.b[0] *= 0.5; if (q.lw < 0.5 && e.wpn !== 'dual' && !st.bow) { const m = 1 - ready * 0.0; for (let i = 0; i < 3; i++) q.L[i] = L(q.L[i], REINS[i], m); } }
+  if (e.anim > 0 && !dead) { const sw = SWINGS[e.swing] || SWINGS.diag, k = clamp(1 - e.anim / (e.animDur || sw.dur), 0, 1), ks = e.swing === 'dualL' && st.keysL ? st.keysL : st.keys; P.key = sampleKeys(ks, q, k, _cur); if (e.mounted) { P.key.b[2] = 0; if (!st.bow) P.key.b[0] *= 0.7; } if (e.wpn !== 'dual' && !st.bow && e.mounted && P.key.lw < 0.5) for (let i = 0; i < 3; i++) P.key.L[i] = REINS[i]; }
+  if (!dead) { const b = P.key.b; P.twist = P.twist * (1 - 0.5 * ready) + b[0]; P.lean += b[1]; P.lunge += b[2]; P.drop += b[3]; P.side += b[4]; P.head -= b[1] * 0.7; }
+  if (dead) P.key = q;
   // ---- 被弾ののけぞり ----
   const hA = e.hitAge ?? 9;
   if (hA < 0.4 && !dead) { const k = (hA < 0.06 ? hA / 0.06 : 1 - sstep((hA - 0.06) / 0.34)) * 0.85, sd = (e.hitSide || 1);
-    P.lean -= 0.32 * k; P.head -= 0.35 * k; P.twist += 0.22 * k * sd; P.lunge -= 0.1 * k; P.drop -= 0.03 * k; P.shL -= 0.3 * k; P.side += 0.06 * k * sd; }
+    P.lean -= 0.32 * k; P.head -= 0.35 * k; P.twist += 0.22 * k * sd; P.lunge -= 0.1 * k; P.drop -= 0.03 * k; P.side += 0.06 * k * sd; }
   // ---- 盾で受けた：腕が押し戻され、上半身ごと衝撃を受ける ----
-  const bA = e.blockAge ?? 9;
-  if (bA < 0.4 && e.shieldKind && !dead) { const k = bA < 0.05 ? bA / 0.05 : 1 - sstep((bA - 0.05) / 0.35);
-    P.shL = L(P.shL, -0.7, k); P.elL = L(P.elL, -1.85, k); P.twL = L(P.twL || 0, -1.45, Math.max(k, ready)); P.lean -= 0.18 * k; P.twist += 0.18 * k; P.lunge -= 0.07 * k; P.head -= 0.12 * k; }
+  const bA = e.blockAge ?? 9; P.push = 0;
+  if (bA < 0.4 && e.shieldKind && !dead) { const k = P.push = bA < 0.05 ? bA / 0.05 : 1 - sstep((bA - 0.05) / 0.35); P.block = Math.max(P.block, k); P.lean -= 0.16 * k; P.twist += 0.14 * k; P.lunge -= 0.07 * k; P.head -= 0.12 * k; }
   // ---- 騎乗 ----
   if (e.mounted && !dead && e._horse) { const h = e._horse, g = h.gait || 0, u = frac(h.cyc || 0);
     if (g === 1) P.drop += Math.abs(Math.sin(u * TAU * 2)) * 0.02;
     if (g === 2) { P.drop += Math.abs(Math.sin(u * TAU * 2)) * 0.06 - 0.02; P.lean += 0.06; }
-    if (g === 3) { P.drop += Math.sin(u * TAU - 0.6) * 0.06 + 0.05; P.lean += 0.32; P.head -= 0.25; P.kneeR = P.kneeL = 1.65; P.hipR = P.hipL = -1.05; }
+    if (g === 3) { P.drop += Math.sin(u * TAU - 0.6) * 0.06 + 0.05; P.lean += 0.3; P.head -= 0.25; P.kneeR = P.kneeL = 1.08; P.hipR = P.hipL = -0.92; }
     P.cape = 0.1 + Math.abs(h.spd || 0) * 0.07;
   }
-  // ---- 足を地面に固定（止まっているとき）：腰の前後移動は膝で吸収する ----
-  if (!dead && !e.mounted && !e.air && amt < 1) {
-    const w = 1 - amt, fR = ready ? -0.17 : -0.02, fL = ready ? 0.19 : 0.03, hy = HIP_Y + P.drop - 0.02 - 0.075;
-    const [h1, k1] = legIK(-hy, fR - P.lunge, 0.49, 0.47), [h2, k2] = legIK(-hy, fL - P.lunge, 0.49, 0.47);
-    P.hipR = L(P.hipR, h1 + P.lean * 0.0, w); P.kneeR = L(P.kneeR, k1, w); P.hipL = L(P.hipL, h2, w); P.kneeL = L(P.kneeL, k2, w);
-    if (ready) { P.abdR += 0.05 * w; P.abdL += 0.05 * w; }
-  }
-  if (e.air && !dead) { P.hipR = -0.7; P.hipL = -0.3; P.kneeR = 1.1; P.kneeL = 0.8; }
   // ---- 死：膝から崩れて倒れる（4通り） ----
   if (dead) {
     const v = (e.id || 0) % 4, dt0 = e.deadT || 0, b = sstep(dt0 / 0.32), f = sstep((dt0 - 0.18) / 0.62);
@@ -222,18 +167,16 @@ export function poseParams(e, P, t = 0) {
     P.kneeR = L(0, 1.25, b) * (1 - f) + 0.15 * f; P.kneeL = L(0, v === 3 ? 1.6 : 1.1, b) * (1 - f) + 0.25 * f;
     P.hipR = L(0, -0.6, b) * (1 - f) + (v === 0 ? 0.05 : -0.15) * f; P.hipL = L(0, -0.4, b) * (1 - f) + 0.1 * f;
     P.drop = -0.32 * b * (1 - f); P.lean = (v === 0 ? -0.35 : 0.4) * b * (1 - f);
-    P.shR = L(-0.5, v === 0 ? -2.6 : -0.3, f); P.shL = L(-0.3, v === 0 ? -2.4 : 0.2, f); P.rollR = -0.3 - 0.9 * f; P.rollL = 0.3 + 0.9 * f; P.elR = -0.4; P.elL = -0.3; P.twL = 0;
     P.head = v === 0 ? 0.3 * f : -0.3 * f; P.headY = (v - 1.5) * 0.4 * f; P.fall = f; P.wDrop = dt0 > 0.12; P.cape = 0.0;
   }
-  P.twist += e.look || 0; if (!dead) P.head += e.headP || 0;
-  P.bowLeft = !!sw.bow; P.two = !!sw.two || (GRIP_L[e.wpn] !== null && GRIP_L[e.wpn] !== undefined);
+  if (!dead) P.head += e.headP || 0;
   P.cape = (P.cape || 0.05) + Math.sin(t * 2.1 + seed) * 0.03;
 }
 
 // ------------------------------------------------------------------
 // 出力：パーツごとの行列。sided は [0]=右(鏡), [1]=左
 // ------------------------------------------------------------------
-export const SIDED = ['pauldron', 'uarm', 'couter', 'farm', 'hand', 'tasset', 'thigh', 'poleyn', 'shin', 'skirtF', 'skirtB'];
+export const SIDED = ['pauldron', 'uarm', 'couter', 'farm', 'hand', 'tasset', 'thigh', 'poleyn', 'shin', 'foot', 'skirtF', 'skirtB'];
 export const SINGLE = ['torso', 'head', 'cape'];
 export function newOut() {
   const M = () => new THREE.Matrix4(), p = {};
@@ -243,7 +186,6 @@ export function newOut() {
 const _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _w = new THREE.Vector3();
 const MIRROR = new THREE.Matrix4().makeScale(-1, 1, 1);
-const SHIELD_BASIS = new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1); // 盾: 横=前腕の向き, 上=前腕の+z, 表=前腕の外側(+x)
 const T = (m, x, y, z) => { _t.makeTranslation(x, y, z); return m.multiply(_t); };
 const RX = (m, a) => { if (a) { _t.makeRotationX(a); m.multiply(_t); } return m; };
 const RY = (m, a) => { if (a) { _t.makeRotationY(a); m.multiply(_t); } return m; };
@@ -253,90 +195,95 @@ const axisOf = (m, i, v) => { const e = m.elements; return v.set(e[i * 4], e[i *
 // 原点 o、-y が dir を向く行列（腕の骨）。ref で回転の向きを決める
 function boneTo(m, o, dir, ref) { _y.copy(dir).multiplyScalar(-1).normalize(); _x.crossVectors(_y, ref).normalize(); if (_x.lengthSq() < 1e-6) _x.set(1, 0, 0); _z.crossVectors(_x, _y); m.makeBasis(_x, _y, _z); m.setPosition(o); return m; }
 
+const V = () => new THREE.Vector3(), SH_Y = 0.452 * TOR_SC, SH_X = 0.196, UA = 0.3, FA = 0.28, HP = 0.075, FL_M = new THREE.Matrix4(), TI = new THREE.Matrix4();
+const _S = [V(), V()], _E = V(), _W = V(), _D = V(), _pole = V(), _u = V(), _f = V(), _h = V(), _ax = V(), _g = V(), _n = V(), _pR = V(), _pL = V(), _dR = V(), _dL = V(), _xb = V(), _q2 = new THREE.Quaternion(), DOWN = new THREE.Vector3(0, -1, 0);
+const dirOf = (m, a, v) => v.set(a[0], a[1], a[2]).transformDirection(m);
+const scl = (m, sc) => { if (sc !== 1) m.scale(_s.set(sc, sc, sc)); };
+function pauldronTo(O, i, tor, up, sc) { // 肩当て：腕の動きに4割だけついていく
+  const m = O.p.pauldron[i]; m.copy(tor); T(m, i ? SH_X : -SH_X, SH_Y, 0); _n.copy(up).transformDirection(TI); _n.x += (i ? 1 : -1) * 0.05; _n.multiplyScalar(0.42); _n.y -= 0.58; _q2.setFromUnitVectors(DOWN, _n.normalize()); _t.makeRotationFromQuaternion(_q2); m.multiply(_t); }
+// 腕：肩から手のひら palm（柄の向き ax）までを逆算して、上腕・肘・前腕・手を置く
+function armTo(O, i, tor, palm, ax, sc) {
+  const p = O.p, S = _g.copy(_S[i]), out = i ? 1 : -1; _h.subVectors(palm, S); _h.addScaledVector(ax, -_h.dot(ax)); if (_h.lengthSq() < 1e-4) _h.set(0, 1, 0); _h.normalize(); let st = 1, Ls = 0, Lf = 0;
+  const lift = clamp((palm.y - S.y) / (0.3 * sc) + 0.35, 0, 1); _pole.set(out * L(0.42, 0.95, lift), L(-1, -0.35, lift), L(-0.42, 0.1, lift)).transformDirection(tor);
+  for (let k = 0; k < 2; k++) { _W.copy(palm).addScaledVector(_h, -HP * sc); _D.subVectors(_W, S); let d = _D.length(); _D.divideScalar(d || 1); const max = (UA + FA - 0.004) * sc; if (k === 0 && d > max) { const sl = Math.min(d - max, 0.09 * sc); S.addScaledVector(_D, sl); d -= sl; } st = clamp(d / max, 1, 1.12); Ls = UA * sc * st; Lf = FA * sc * st; d = clamp(d, 0.12 * sc, Ls + Lf - 0.002);
+    const ca = clamp((Ls * Ls + d * d - Lf * Lf) / (2 * Ls * d), -1, 1), sa = Math.sqrt(1 - ca * ca); _n.copy(_pole).addScaledVector(_D, -_pole.dot(_D)); if (_n.lengthSq() < 1e-5) _n.set(0, -1, 0); _n.normalize(); _E.copy(S).addScaledVector(_D, Ls * ca).addScaledVector(_n, Ls * sa);
+    _f.subVectors(_W, _E).normalize(); _h.copy(_f).addScaledVector(ax, -_f.dot(ax)); if (_h.lengthSq() < 0.02) _h.copy(_n).multiplyScalar(-1).addScaledVector(ax, _n.dot(ax)); _h.normalize(); }
+  _xb.crossVectors(_h, ax).normalize(); const hm = p.hand[i]; hm.makeBasis(_xb, _h, ax); hm.setPosition(palm); scl(hm, sc);
+  _u.subVectors(_E, S).normalize(); _n.multiplyScalar(-1); const ref = _ax.copy(_n); // 肘の内側
+  boneTo(p.uarm[i], S, _u, ref); if (sc !== 1 || st > 1) p.uarm[i].scale(_s.set(sc, sc * st, sc));
+  // 前腕：手の甲の向きへ6割ねじる
+  boneTo(p.farm[i], _E, _f, _n.copy(ref)); { const e = p.farm[i].elements; _w.set(e[0], e[1], e[2]); _xb.multiplyScalar(-1).addScaledVector(_f, _xb.dot(_f)); if (_xb.lengthSq() > 1e-3) { _xb.normalize(); if (_xb.dot(_w) > -0.5) _w.lerp(_xb, 0.6).normalize(); } _y.copy(_f).multiplyScalar(-1); _z.crossVectors(_w, _y).normalize(); _w.crossVectors(_y, _z); p.farm[i].makeBasis(_w, _y, _z); p.farm[i].setPosition(_E); } if (sc !== 1 || st > 1) p.farm[i].scale(_s.set(sc, sc * st, sc));
+  _D.addVectors(_u, _f); if (_D.lengthSq() < 0.05) _D.copy(_u); boneTo(p.couter[i], _E, _D, ref); scl(p.couter[i], sc); O.hand[i].copy(_W); pauldronTo(O, i, tor, _u, sc);
+}
+// 脚：股から足首 _W（向き yaw、足の傾き pit）までを逆算。膝は爪先の方を向く
+function legTo(O, i, H, ax, ay, az, yaw, pit, sc) {
+  const p = O.p, R = O.root; ptOf(H, i ? 0.1 : -0.1, -0.02, 0, _g); _W.set(ax, ay, az).applyMatrix4(R); _D.subVectors(_W, _g); let d = _D.length(); _D.divideScalar(d); const A = 0.49 * sc, B = 0.47 * sc; if (d > A + B - 0.003) { d = A + B - 0.003; _W.copy(_g).addScaledVector(_D, d); } d = Math.max(d, 0.25);
+  const ca = clamp((A * A + d * d - B * B) / (2 * A * d), -1, 1), sa = Math.sqrt(1 - ca * ca); _pole.set(Math.sin(yaw * 0.85), 0, Math.cos(yaw * 0.85)).transformDirection(R); _n.copy(_pole).addScaledVector(_D, -_pole.dot(_D)).normalize(); _E.copy(_g).addScaledVector(_D, A * ca).addScaledVector(_n, A * sa); _u.subVectors(_E, _g).normalize(); _f.subVectors(_W, _E).normalize();
+  boneTo(p.thigh[i], _g, _u, _n); boneTo(p.shin[i], _E, _f, _n); _D.addVectors(_u, _f); boneTo(p.poleyn[i], _E, _D, _n); const m = p.foot[i]; m.copy(R); m.setPosition(_W); RY(m, yaw); RX(m, pit); if (sc !== 1) for (const k of ['thigh', 'shin', 'poleyn']) scl(p[k][i], sc);
+  TI.copy(H).invert(); _u.transformDirection(TI); return [Math.atan2(-_u.z, -_u.y), Math.atan2(_u.x, -_u.y)]; // 股の角度 [前後, 左右]
+}
+const FEET = { idle: [[-0.135, -0.05, -0.26], [0.135, 0.05, 0.24]], L: [[-0.17, -0.25, -0.75], [0.14, 0.25, 0.1]], R: [[-0.12, 0.25, -0.08], [0.18, -0.25, 0.8]] }; // [横, 前後, 爪先の開き] 右,左
+
 // 人の姿勢。horse を渡すと騎乗（馬の姿勢も O に入る）。t は時刻（呼吸など）
 export function computePose(e, P, O, horse, t = 0) {
   if (horse && e.mounted) { e._horse = horse; poseHorse(horse, O); } else e._horse = null;
   poseParams(e, P, t);
-  const sc = e.scale || 1, dead = e.alive === false, p = O.p;
-  if (horse && e.mounted) { O.root.copy(O.hb); T(O.root, 0, HORSE_JOINTS.saddleY + 0.03 - HIP_Y, -0.02); }
+  const sc = e.scale || 1, dead = e.alive === false, p = O.p, st = STANCE[e.wpn] || STANCE.none, ride = !!(horse && e.mounted);
+  if (ride) { O.root.copy(O.hb); T(O.root, 0, HORSE_JOINTS.saddleY + 0.03 - HIP_Y, -0.02); }
   else {
     O.root.makeTranslation(e.x, e.y, e.z); RY(O.root, e.face);
     if (dead) { const f = P.fall; T(O.root, 0, f * 0.14, 0); if (P.fallSide) RZ(O.root, f * Math.PI / 2 * 0.95); else RX(O.root, P.fallDir * f * Math.PI / 2 * 0.97); }
   }
   if (sc !== 1) O.root.scale(_s.set(sc, sc, sc));
-  // 腰と胴
-  const H = p.skirtB[0]; // 作業用に借りる（あとで上書き）
-  H.copy(O.root); T(H, P.sway, HIP_Y + P.drop, P.lunge); RY(H, P.twist * 0.25);
-  const tor = p.torso[0]; tor.copy(O.root); T(tor, P.sway, HIP_Y + P.drop, P.lunge); RY(tor, P.twist * 0.65); RZ(tor, P.side); RX(tor, P.lean);
-  p.head[0].copy(tor); T(p.head[0], 0, 0.565 * TOR_SC, 0); RY(p.head[0], -P.twist * 0.35 + P.headY); RX(p.head[0], P.head); p.head[0].scale(_s.set(HEAD_SC, HEAD_SC, HEAD_SC)); // 頭（兜）は身長の約1/7.5に
-  p.cape[0].copy(tor); T(p.cape[0], 0, 0.53 * TOR_SC, -0.12); RX(p.cape[0], -clamp(P.cape, 0, 1.1));
+  // 腰と胴。F = 手の位置を測る枠（ひねりは入れない）
+  const H = O._H || (O._H = new THREE.Matrix4()), y0 = HIP_Y + P.drop;
+  H.copy(O.root); T(H, P.sway, y0, P.lunge); RY(H, P.twist * 0.42);
+  const F = FL_M; F.copy(O.root); T(F, P.sway, y0, P.lunge); RY(F, P.look); RX(F, P.lean * 0.8);
+  const tor = p.torso[0]; tor.copy(O.root); T(tor, P.sway, y0, P.lunge); RY(tor, P.twist + P.look * 0.75); RZ(tor, P.side); RX(tor, P.lean);
+  p.head[0].copy(tor); T(p.head[0], 0, 0.558 * TOR_SC, 0); RY(p.head[0], clamp(-P.twist * 0.92 + P.look * 0.25, -1.25, 1.25) + P.headY); RX(p.head[0], P.head); p.head[0].scale(_s.set(HEAD_SC, HEAD_SC, HEAD_SC)); // 頭（兜）は身長の約1/7.5に
+  p.cape[0].copy(tor); T(p.cape[0], 0, 0.5 * TOR_SC, -0.12); RX(p.cape[0], -clamp(P.cape, 0, 1.1));
   // 脚
-  const hip = [P.hipR, P.hipL], kn = [P.kneeR, P.kneeL], ab = [P.abdR, P.abdL];
-  const legs = [];
+  const hip = [P.hipR, P.hipL], kn = [P.kneeR, P.kneeL], ab = [P.abdR, P.abdL], Fa = FEET.idle, Fb = FEET[st.lead];
   for (let i = 0; i < 2; i++) {
-    const sx = i ? 0.1 : -0.1, sg = i ? 1 : -1, hh = dead ? 0 : hip[i], kk = dead ? 0.05 : kn[i];
-    const th = p.thigh[i]; th.copy(H); T(th, sx, -0.02, 0); RZ(th, sg * ab[i]); RX(th, hh);
-    p.tasset[i].copy(H); T(p.tasset[i], sx, -0.02, 0); RZ(p.tasset[i], sg * ab[i] * 0.5); RX(p.tasset[i], Math.min(0, hh) * 0.55 + Math.max(0, hh) * 0.15);
-    p.skirtF[i].copy(H); T(p.skirtF[i], sx, -0.02, 0); RX(p.skirtF[i], Math.min(0, hh) * 0.8 + Math.max(0, hh) * 0.2);
-    legs.push([th, kk, hh]);
+    const sx = i ? 0.1 : -0.1, sg = i ? 1 : -1; let hh, ha;
+    if (dead || e.mounted) { hh = dead ? 0 : hip[i]; const kk = dead ? 0.05 : kn[i], th = p.thigh[i]; ha = sg * ab[i]; th.copy(H); T(th, sx, -0.02, 0); RZ(th, ha); RX(th, hh);
+      p.poleyn[i].copy(th); T(p.poleyn[i], 0, -0.49, 0); RX(p.poleyn[i], kk * 0.5); const s = p.shin[i]; s.copy(th); T(s, 0, -0.49, 0);
+      if (!dead) { RX(s, -hh); RZ(s, -sg * (ab[i] - 0.17)); RX(s, hh + kk); } else RX(s, kk); // 騎乗：膝から下はまっすぐ鐙へ
+      p.foot[i].copy(s); T(p.foot[i], 0, -0.47, 0); RX(p.foot[i], dead ? 0.35 : -hh - kk - 0.08); }
+    else { // 止まっているとき＝構えの足場、動くとき＝歩幅の周期。間はなめらかに混ぜる
+      const a = P.amt, r = P.ready, s = hip[i] + kn[i], cz = -0.49 * Math.sin(hip[i]) - 0.47 * Math.sin(s) + P.lunge, cy = y0 - 0.02 - 0.49 * Math.cos(hip[i]) - 0.47 * Math.cos(s), cp = s > 0 ? Math.max(0, s - 0.3) * 0.85 : Math.max(-0.3, s * 0.55);
+      const front = (st.lead === 'L') === (i === 1), stand = L(Fa[i][1], Fb[i][1], r) + (front ? Math.max(0, P.lunge) * 1.15 : 0), back = !front ? clamp((P.lunge - 0.12) * 2.2, 0, 0.55) : 0; const pit = L(back, cp, a), x = L(L(Fa[i][0], Fb[i][0], r), sg * L(0.105, 0.085, P.run), a), yaw = L(L(Fa[i][2], Fb[i][2], r), sg * 0.1, a);
+      [hh, ha] = legTo(O, i, H, x, Math.max(L(0.073, cy, a), 0.073 + 0.13 * Math.max(0, Math.sin(pit)) + 0.03 * Math.max(0, -Math.sin(pit))), L(stand, cz, a), yaw, pit, sc); }
+    const ts = p.tasset[i]; ts.copy(H); T(ts, sx, -0.02, 0); RZ(ts, ha * 0.65); RX(ts, Math.min(0, hh) * 0.92 + Math.max(0, hh) * 0.15);
+    const sf = p.skirtF[i]; sf.copy(H); T(sf, sx, -0.02, 0); RZ(sf, ha * 0.4); RX(sf, Math.min(0, hh) * 0.8 + Math.max(0, hh) * 0.2);
+    const sb = p.skirtB[i]; sb.copy(H); T(sb, sx, -0.02, 0); RZ(sb, ha * 0.4); RX(sb, Math.max(0, hh) * 0.75 + Math.min(0, hh) * 0.15 + clamp((e.spd || 0) * 0.04, 0, 0.35)); // 後ろの裾は遅れてなびく
   }
-  for (let i = 0; i < 2; i++) { const [th, kk, hh] = legs[i];
-    p.poleyn[i].copy(th); T(p.poleyn[i], 0, -0.49, 0); RX(p.poleyn[i], kk * 0.5);
-    p.shin[i].copy(th); T(p.shin[i], 0, -0.49, 0); RX(p.shin[i], kk); }
-  // 後ろの裾は歩くと遅れてなびく
-  { const Hc = p.skirtB[0].clone(); for (let i = 0; i < 2; i++) { const hh = dead ? 0 : hip[i]; const m = p.skirtB[i]; m.copy(Hc); T(m, i ? 0.1 : -0.1, -0.02, 0); RX(m, Math.max(0, hh) * 0.75 + Math.min(0, hh) * 0.15 + clamp((e.spd || 0) * 0.04, 0, 0.35)); } }
-  // 腕
-  const sh = [P.shR, P.shL], el = [P.elR, P.elL], roll = [P.rollR, P.rollL], tw = [0, P.twL || 0];
-  const shoulderW = O._sw || (O._sw = [new THREE.Vector3(), new THREE.Vector3()]);
-  for (let i = 0; i < 2; i++) {
-    const sx = i ? 0.215 : -0.215, a = dead ? -0.3 : sh[i], b = dead ? -0.2 : el[i];
-    const ua = p.uarm[i]; ua.copy(tor); T(ua, sx, 0.5 * TOR_SC, 0); ptOf(ua, 0, 0, 0, shoulderW[i]);
-    p.pauldron[i].copy(ua); RZ(p.pauldron[i], roll[i] * 0.45); RX(p.pauldron[i], clamp(a, -1.6, 0.6) * 0.3);
-    RZ(ua, roll[i]); RX(ua, a); RY(ua, tw[i]);
-    p.farm[i].copy(ua); T(p.farm[i], 0, -0.3, 0); RX(p.farm[i], b);
-    p.couter[i].copy(ua); T(p.couter[i], 0, -0.3, 0); RX(p.couter[i], b * 0.5);
-    ptOf(p.farm[i], 0, -0.28, 0, O.hand[i]); // 手首
+  // 腕と武器
+  TI.copy(tor).invert(); for (let i = 0; i < 2; i++) ptOf(tor, i ? SH_X : -SH_X, SH_Y, 0, _S[i]);
+  const mi = st.bow ? 1 : 0, oi = 1 - mi, Q = P.key;
+  if (dead) { for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1, ua = p.uarm[i], f = P.fall; ua.copy(tor); T(ua, sg * SH_X, SH_Y, 0); p.pauldron[i].copy(ua); RZ(ua, sg * (0.25 + 0.75 * f)); RX(ua, -0.3); p.farm[i].copy(ua); T(p.farm[i], 0, -UA, 0); RX(p.farm[i], -0.35); p.couter[i].copy(ua); T(p.couter[i], 0, -UA, 0); RX(p.couter[i], -0.17); p.hand[i].copy(p.farm[i]); T(p.hand[i], 0, -FA - HP, 0); RZ(p.hand[i], Math.PI); ptOf(p.farm[i], 0, -FA, 0, O.hand[i]); }
+    ptOf(p.hand[mi], 0, 0, 0, _pR);
+    if (P.wDrop) { _q.setFromEuler(_e.set(0, e.face + 1.1 + (e.id || 0) * 0.7, Math.PI / 2, 'YXZ')); O.wpn.compose(_c.set(_pR.x, e.y + 0.04, _pR.z), _q, _s.set(sc, sc, sc)); } else O.wpn.copy(p.hand[mi]);
+  } else {
+    const sway = 1 - P.amt, sd = (e.id || 0) * 1.37, a = 0.3, sR = mi ? P.armL : P.armR, sL = mi ? P.armR : P.armL, free = (1 - Q.lw) * (e.mounted ? 0 : 1) * (1 - P.ready * 0.7), one = L(0.12, 0.45, 1 - Q.lw) * (e.mounted ? 0 : 1) * (1 - P.ready * 0.6); // 歩くとき手が前後に振れる
+    _pR.set(Q.p[0], Q.p[1] + Math.abs(sR) * 0.05 * one + Math.sin(t * 1.7 + sd) * 0.004 * sway, Q.p[2] - sR * a * one).applyMatrix4(F); _dR.set(Q.d[0] + Math.sin(t * 0.8 + sd * 2) * 0.014 * sway, Q.d[1], Q.d[2] + Math.sin(t * 1.1 + sd) * 0.014 * sway).transformDirection(F);
+    armTo(O, mi, tor, _pR, _dR, sc); O.wpn.copy(p.hand[mi]);
+    if (e.shieldKind && e.shieldKind !== 'pavise') { // 盾：肘の位置と盾の向きから、前腕と拳を革帯へ通す
+      const r = P.ready, b = P.block, g = k => L(L(SHD.idle[k], SHD.ready[k], r), SHD.block[k], b), M = O.shd; M.copy(F); if (sc !== 1) M.scale(_s.set(1 / sc, 1 / sc, 1 / sc)); RY(M, g(3)); RX(M, g(4)); RZ(M, g(5)); _E.set(g(0), g(1) + 0.02 * Math.sin((e.phase || 0) * 2) * P.amt, g(2) - 0.07 * P.push).applyMatrix4(F); const S = _S[1]; _u.subVectors(_E, S).normalize(); _E.copy(S).addScaledVector(_u, UA * sc);
+      M.setPosition(0, 0, 0); _w.set(0.165, 0.085, -0.118).multiplyScalar(sc).applyMatrix4(M); M.setPosition(_c.copy(_E).sub(_w)); scl(M, sc); ptOf(M, -0.113, 0.093, -0.118, _W); ptOf(M, -0.186, 0.098, -0.118, _g); axisOf(M, 0, _x); axisOf(M, 1, _y); axisOf(M, 2, _z); _dL.copy(_z); _f.subVectors(_W, _E).normalize();
+      _h.copy(_x).multiplyScalar(-1); _xb.crossVectors(_h, _y); p.hand[1].makeBasis(_xb, _h, _y); p.hand[1].setPosition(_g); scl(p.hand[1], sc); O.hand[1].copy(_W);
+      boneTo(p.farm[1], _E, _f, _dL); scl(p.farm[1], sc); boneTo(p.couter[1], _E, _f, _dL); scl(p.couter[1], sc); _n.copy(_f); boneTo(p.uarm[1], S, _u, _n); scl(p.uarm[1], sc); pauldronTo(O, 1, tor, _u, sc);
+    } else {
+      const gl = GRIP_L[e.wpn] || 0; _pL.set(Q.L[0], Q.L[1] + Math.abs(sL) * 0.06 * free + 0.12 * P.run * free, Q.L[2] - sL * (a + 0.12) * free + 0.05 * P.run * free); _dL.set(Q.dl[0], Q.dl[1], Q.dl[2]);
+      if (e.shieldKind === 'pavise') { // 大楯：体の前に立て、裏の取っ手を左手で支える
+        const bob = Math.sin((e.phase || 0) * 2) * 0.02 * Math.min(1, (e.spd || 0) / 3), M = O.shd; M.copy(O.root); T(M, 0.13, 0.78 + bob, 0.52); RY(M, 0.1); RX(M, -0.05); ptOf(M, 0.02, 0.32, -0.07, _pL); _dL.set(0, 1, 0).transformDirection(F); }
+      else { _pL.applyMatrix4(F); _dL.transformDirection(F); }
+      if (Q.lw > 0.001 && gl) { _c.copy(_pR).addScaledVector(_dR, gl * sc); _pL.lerp(_c, sstep(Q.lw)); _dL.lerp(_dR, sstep(Q.lw)).normalize(); }
+      armTo(O, oi, tor, _pL, _dL, sc);
+      if (e.wpn === 'dual') O.shd.copy(p.hand[1]);
+    }
   }
-  // 武器：右手（弓は左手）で握る。手は武器の柄に合わせて向きを決め、柄が手のひらの中心を通る
-  const yaw = (horse && e.mounted ? horse.face : e.face) + P.twist * 0.8;
-  _q.setFromEuler(_e.set(P.wP, yaw + P.wY, P.wR, 'YXZ'));
-  const hi = P.bowLeft ? 1 : 0, wrist = O.hand[hi];
-  _z.set(0, 0, 1).applyQuaternion(_q); // 柄の軸
-  ptOf(p.farm[hi], 0, 0, 0, _c); _w.subVectors(wrist, _c).normalize(); // 肘→手首
-  _d.copy(_w).addScaledVector(_z, -_w.dot(_z)); if (_d.lengthSq() < 1e-4) _d.set(0, 1, 0); _d.normalize();
-  _x.crossVectors(_d, _z).normalize(); const palm = _p.copy(wrist).addScaledVector(_d, 0.075);
-  const hm = p.hand[hi]; hm.makeBasis(_x, _d, _z); hm.setPosition(palm); if (sc !== 1) hm.scale(_s.set(sc, sc, sc));
-  if (P.wDrop) { _q.setFromEuler(_e.set(0, e.face + 1.1 + (e.id || 0) * 0.7, Math.PI / 2, 'YXZ')); O.wpn.compose(_c.set(palm.x, e.y + 0.04, palm.z), _q, _s.set(sc, sc, sc)); }
-  else { O.wpn.makeBasis(_x, _d, _z); O.wpn.setPosition(palm); if (sc !== 1) O.wpn.scale(_s.set(sc, sc, sc)); } // 刃は拳の指関節の向き（手の +y）にそろえる
-  // 両手武器：左手を柄の位置へ。腕は手の位置から逆算（IK）
-  const gl = GRIP_L[e.wpn];
-  if (P.two && gl !== null && gl !== undefined && !dead) {
-    const target = new THREE.Vector3().copy(palm).addScaledVector(_z, gl * sc), S0 = shoulderW[1];
-    _d.subVectors(target, S0); const dl = _d.length(); _d.normalize();
-    const yL = new THREE.Vector3().copy(_d).addScaledVector(_z, -_d.dot(_z)).normalize(); const wristT = new THREE.Vector3().copy(target).addScaledVector(yL, -0.075 * sc);
-    const Ls = 0.3 * sc, Lf = 0.28 * sc; _d.subVectors(wristT, S0); const d = clamp(_d.length(), 0.05, Ls + Lf - 0.003); _d.normalize();
-    const ca = clamp((Ls * Ls + d * d - Lf * Lf) / (2 * Ls * d), -1, 1), sa = Math.sqrt(1 - ca * ca);
-    const fwd = axisOf(tor, 2, _x), down = axisOf(tor, 1, _y).multiplyScalar(-1), out = axisOf(tor, 0, _z);
-    const pole = new THREE.Vector3().copy(down).addScaledVector(out, 0.6).addScaledVector(fwd, -0.3); pole.addScaledVector(_d, -pole.dot(_d)).normalize();
-    const elbow = new THREE.Vector3().copy(S0).addScaledVector(_d, Ls * ca).addScaledVector(pole, Ls * sa);
-    const refF = axisOf(tor, 2, new THREE.Vector3());
-    boneTo(p.uarm[1], S0, elbow.clone().sub(S0), refF); if (sc !== 1) p.uarm[1].scale(_s.set(sc, sc, sc));
-    const wt = wristT.clone(); boneTo(p.farm[1], elbow, wt.clone().sub(elbow), refF); if (sc !== 1) p.farm[1].scale(_s.set(sc, sc, sc));
-    p.couter[1].copy(p.farm[1]); p.pauldron[1].copy(tor); T(p.pauldron[1], 0.215, 0.5 * TOR_SC, 0); RX(p.pauldron[1], -0.25);
-    const zz = new THREE.Vector3(0, 0, 1).applyQuaternion(_q), yF = wt.clone().sub(elbow).normalize(); yF.addScaledVector(zz, -yF.dot(zz)).normalize(); // 前腕の向きに合わせる
-    const xx = new THREE.Vector3().crossVectors(yF, zz).normalize();
-    p.hand[1].makeBasis(xx, yF, zz); p.hand[1].setPosition(target); if (sc !== 1) p.hand[1].scale(_s.set(sc, sc, sc));
-    O.hand[1].copy(wt);
-  } else { // 空いている手：前腕の先で拳を作る
-    const fi = 1 - hi; p.hand[fi].copy(p.farm[fi]); T(p.hand[fi], 0, -0.28 - 0.075, 0); RX(p.hand[fi], Math.PI); RY(p.hand[fi], fi ? 0 : 0);
-  }
-  // 盾：左の前腕にベルトで固定（前腕と一緒に動く）
-  if (dead && P.fall > 0.6) { _q.setFromEuler(_e.set(-Math.PI / 2, yaw, 0, 'YXZ')); O.shd.compose(_c.set(O.hand[1].x, e.y + 0.05, O.hand[1].z), _q, _s.set(sc, sc, sc)); }
-  else if (e.shieldKind === 'pavise' && !dead) { // 大楯：体の前に立てて構える（左手で支える）
-    const fy = yaw - 0.1, bob = Math.sin((e.phase || 0) * 2) * 0.02 * Math.min(1, (e.spd || 0) / 3), fx = Math.sin(fy), fz = Math.cos(fy), lx = Math.cos(fy), lz = -Math.sin(fy);
-    _q.setFromEuler(_e.set(-0.05, fy, 0, 'YXZ')); O.shd.compose(_c.set(e.x + (fx * 0.5 + lx * 0.12) * sc, e.y + 0.78 * sc + bob, e.z + (fz * 0.5 + lz * 0.12) * sc), _q, _s.set(sc, sc, sc)); }
-  else if (e.wpn === 'dual') { O.shd.copy(p.farm[1]); T(O.shd, 0, -0.355, 0); RX(O.shd, 0.45); } // 双剣の左手：拳に握る
-  else { O.shd.copy(p.farm[1]); T(O.shd, 0.07, -0.15, -0.08); O.shd.multiply(SHIELD_BASIS); }
+  if (dead && P.fall > 0.6) { _q.setFromEuler(_e.set(-Math.PI / 2, e.face, 0, 'YXZ')); O.shd.compose(_c.set(O.hand[1].x, e.y + 0.05, O.hand[1].z), _q, _s.set(sc, sc, sc)); } else if (dead) O.shd.copy(p.hand[1]);
   // 右側のパーツは左用の形を鏡に映す
   for (const k of SIDED) p[k][0].multiply(MIRROR);
   p.torso[0].scale(_s.set(1, TOR_SC, 1));
@@ -345,14 +292,16 @@ export function computePose(e, P, O, horse, t = 0) {
 
 // 将・プレイヤー用：個別メッシュで描く（細かい形状）
 export class Rig {
-  constructor(scene, mat, parts) {
-    this.scene = scene; this.O = newOut(); this.P = newPose(); this.parts = parts;
+  constructor(scene, mat, parts, partsLo) {
+    this.scene = scene; this.O = newOut(); this.P = newPose(); this.parts = parts; this.partsLo = partsLo; this.lod = false;
     const mk = geo => { if (!geo) return null; const m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.castShadow = true; m.receiveShadow = true; scene.add(m); return m; };
     this.meshes = {}; for (const k of SIDED) this.meshes[k] = [mk(parts[k]), mk(parts[k])]; for (const k of SINGLE) this.meshes[k] = [mk(parts[k])];
     this.meshes.wpn = mk(parts.weapon); this.meshes.shd = mk(parts.shield);
     this.meshes.hb = mk(parts.horse && parts.horse.body); this.meshes.hn = mk(parts.horse && parts.horse.neck);
-    this.meshes.hl = parts.horse ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => mk(i < 4 ? parts.horse.leg : parts.horse.legL)) : [];
+    this.meshes.hl = parts.horse ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => mk([parts.horse.leg, parts.horse.leg, parts.horse.legH, parts.horse.legH, parts.horse.legL, parts.horse.legL, parts.horse.legHL, parts.horse.legHL][i])) : [];
   }
+  setLod(lo) { if (!this.partsLo || lo === this.lod) return; this.lod = lo; const q = lo ? this.partsLo : this.parts, M = this.meshes, g = (m, x) => { if (m && x) m.geometry = x; };
+    for (const k of [...SIDED, ...SINGLE]) for (const m of M[k]) g(m, q[k]); g(M.wpn, q.weapon); g(M.shd, q.shield); if (q.horse) { g(M.hb, q.horse.body); g(M.hn, q.horse.neck); M.hl.forEach((m, i) => g(m, q.horse[['leg', 'leg', 'legH', 'legH', 'legL', 'legL', 'legHL', 'legHL'][i]])); } }
   set(m, mat, vis = true) { if (!m) return; m.visible = vis; if (vis) { m.matrix.copy(mat); m.matrixWorld.copy(mat); } }
   update(e, horse, opts = {}) {
     const O = this.O, M = this.meshes; computePose(e, this.P, O, horse, opts.t || 0);

@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hasNew, buildBodyNew, buildLightHelmNew } from './armor.js';
+import { buildHorseNew } from './horse.js';
+import { buildWeaponNew, buildShieldNew, buildArrowNew } from './weapons.js';
 
 // 軍の色（青・赤・緑・金・紫）と紋章の色。TEAM_GILT=紋章が金属（金糸）かどうか
 export const TEAM_CLOTH = [0x1f3f8a, 0x8c1c1c, 0x23602c, 0xb88a16, 0x4e2468];
@@ -12,26 +14,27 @@ export const TEAM_GILT = [1, 0, 0, 0, 1];
 
 // [色, 金属度, 粗さ, 材質の種類]  種類: 0=磨いた鋼 1=使い込んだ鋼 2=黒染め 3=真鍮 4=革 5=布 6=鎖帷子 7=その他 8=木 9=赤漆(黒い血管模様) 10=渦巻きを彫った青銅
 const PAL = {
-  steel: [0xb3b9c1, 1, 0.28, 0], steelD: [0x7a8089, 1, 0.48, 1], steelL: [0xcdd2d8, 1, 0.22, 0],
+  steel: [0xb9bec5, 1, 0.27, 0], steelD: [0x80858d, 1, 0.46, 1], steelL: [0xd3d7dc, 1, 0.2, 0],
+  blade: [0xc3c8ce, 0.9, 0.27, 11], bladeE: [0xe9ecef, 0.8, 0.2, 11], bladeD: [0x80868e, 0.92, 0.36, 11], hamon: [0xe6e8ea, 0.55, 0.42, 11], bladeB: [0x5d6b80, 0.9, 0.26, 11],
   black: [0x26272b, 0.85, 0.4, 2], gold: [0xd4a64c, 1, 0.3, 3], brass: [0xb48a3e, 1, 0.38, 3],
   mail: [0x8a9098, 0.9, 0.45, 6], leather: [0x5c3a21, 0, 0.62, 4], leatherD: [0x37220f, 0, 0.7, 4], leatherL: [0x9a6f42, 0, 0.6, 4],
   wood: [0x6d4a2c, 0, 0.72, 8], woodD: [0x3e2817, 0, 0.75, 8], lacquer: [0x1c1512, 0.2, 0.4, 7],
-  skin: [0xd6a581, 0, 0.62, 7], slit: [0x030303, 0, 1, 7], white: [0xe2dccd, 0, 0.88, 5], hair: [0x2a1b10, 0, 0.9, 7],
-  red: [0xa31717, 0, 0.8, 5], rope: [0xb79a6a, 0, 0.9, 5], felt: [0x2e2e35, 0, 0.95, 5], string: [0xddd2b5, 0, 0.9, 7],
-  horse: [0x5a3a24, 0, 0.55, 7], horseBlack: [0x1d1714, 0, 0.5, 7], horseD: [0x22160d, 0, 0.7, 7], hoof: [0x1b1816, 0, 0.6, 7],
-  yellow: [0xd8b030, 0, 0.8, 5], padding: [0x8f7f63, 0, 0.9, 5],
+  skin: [0xc98f6b, 0, 0.55, 14], lip: [0xa3584a, 0, 0.5, 14], eye: [0xe9e4da, 0, 0.18, 7], iris: [0x33241a, 0, 0.15, 7], brow: [0x2c1c10, 0, 0.9, 13], kozane: [0x1a1412, 0.15, 0.32, 15], velvet: [0x5c1420, 0, 0.9, 16], mane: [0x15100c, 0, 0.6, 13], yellowS: [0xd0a62c, 0, 0.85, 16], yew: [0xb27a3e, 0, 0.45, 8], yewL: [0xdcb67c, 0, 0.5, 8], horn: [0xcdb58a, 0, 0.35, 7], slit: [0x030303, 0, 1, 7], white: [0xe2dccd, 0, 0.88, 5], whiteS: [0xe2dccd, 0, 0.88, 16], lacquerM: [0x8e1a16, 0.05, 0.28, 7], hair: [0x1c130c, 0, 0.75, 13],
+  red: [0xa31717, 0, 0.8, 5], rope: [0xb79a6a, 0, 0.9, 16], felt: [0x24242a, 0, 0.9, 16], string: [0xddd2b5, 0, 0.9, 7],
+  horse: [0x5e3a22, 0, 0.5, 12], horseBlack: [0x1b1614, 0, 0.42, 12], horseD: [0x241710, 0, 0.6, 12], hoof: [0x1b1816, 0, 0.6, 7],
+  yellow: [0xd8b030, 0, 0.8, 5], padding: [0x8f7f63, 0, 0.9, 16],
   lacquerR: [0xa3121a, 0.05, 0.3, 9], bronzeE: [0xb8893f, 1, 0.4, 10], steelB: [0x46546a, 1, 0.22, 0],
 };
 
 // ---------- 材質：頂点ごとに 金属度・粗さ・種類。種類ごとに傷・汚れ・鎖目・革や木の質感を描画中に計算する ----------
 export const CLOTH_TIME = { value: 0 };
 export function armorMaterial(opts = {}) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide, envMapIntensity: 0.75, ...opts });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide, envMapIntensity: 0.9, ...opts });
   m.onBeforeCompile = sh => {
     sh.uniforms.uClothT = CLOTH_TIME;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aMR;\nvarying vec3 vMR;\nvarying vec3 vObj;\nuniform float uClothT;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aMR;\nvarying vec3 vMR;\nvarying vec3 vObj;\nvarying vec3 vObN;\nuniform float uClothT;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vMR = aMR; vObj = position;
+      vMR = aMR; vObj = position; vObN = normal;
       if (aMR.z > 4.5 && aMR.z < 5.5) { // 布：裾ほど揺れる
         #ifdef USE_INSTANCING
         float ph = instanceMatrix[3][0] * 0.7 + instanceMatrix[3][2] * 0.4;
@@ -43,20 +46,28 @@ export function armorMaterial(opts = {}) {
         transformed.z += sin(uClothT * 1.7 + position.x * 9.0 + ph * 1.3) * 0.01 * lw;
       }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vMR; varying vec3 vObj;
+      varying vec3 vMR; varying vec3 vObj; varying vec3 vObN;
       float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
                    mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMR.x;')
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = vMR.y; float mailH = -1.0;
-      { int cls = int(vMR.z + 0.5); float n1 = vn(vObj * 46.0), n2 = vn(vObj * 7.0), n3 = vn(vObj * vec3(160.0, 9.0, 160.0));
-        if (cls <= 2) { // 鋼：細かい磨き傷と、くぼみの汚れ
-          roughnessFactor = clamp(roughnessFactor + (vn(vObj * 140.0) - 0.5) * 0.06 + (n3 - 0.5) * 0.03 + (cls == 1 ? 0.06 + (n1 - 0.5) * 0.1 : 0.0), 0.12, 0.9);
-          diffuseColor.rgb *= 0.95 + 0.07 * n2 - (cls == 1 ? 0.05 * n1 : 0.0); }
-        else if (cls == 3) { roughnessFactor = clamp(roughnessFactor + (n1 - 0.5) * 0.2, 0.15, 0.9); diffuseColor.rgb *= 0.85 + 0.25 * n2; }
-        else if (cls == 4) { diffuseColor.rgb *= 0.78 + 0.3 * n1 * n2 + 0.08 * n3; roughnessFactor = clamp(roughnessFactor + (n1 - 0.5) * 0.25, 0.35, 1.0); }
-        else if (cls == 5) { diffuseColor.rgb *= 0.88 + 0.16 * n2 + 0.05 * sin(vObj.y * 900.0) * sin(vObj.x * 900.0 + vObj.z * 900.0); }
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalK;')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = vMR.y, metalK = vMR.x; float bmpH = 0.0, bmpK = 0.0; // bmpH=凹凸の高さ(m) bmpK=効き
+      { int cls = int(vMR.z + 0.5); float px = max(length(dFdx(vObj)), length(dFdy(vObj))); // px：1画素が模型の上で何m か（遠いほど細かい模様を消す）
+        float tiny = 1.0 - smoothstep(0.0003, 0.0009, px), fine = 1.0 - smoothstep(0.0008, 0.0026, px), mid = 1.0 - smoothstep(0.005, 0.02, px);
+        vec3 aN = abs(vObN); vec2 uv = aN.x > aN.z ? (aN.y > aN.x ? vObj.xz : vObj.zy) : (aN.y > aN.z ? vObj.xz : vObj.xy); // 面の向きに合わせた模様の座標
+        float n2 = vn(vObj * 7.0), n1 = mid > 0.0 ? vn(vObj * 46.0) : 0.5;
+        if (cls <= 2) { // 鋼：打ち出しのわずかな凹凸、磨き傷、くぼみの煤
+          float dent = vn(vObj * 19.0), sc = fine > 0.0 ? vn(vec3(uv.x * 900.0, uv.y * 40.0, 1.0)) : 0.5, pit = smoothstep(0.66, 0.82, n1 * 0.6 + n2 * 0.5);
+          bmpH = dent * 0.00075 + n1 * 0.00012; bmpK = mid;
+          roughnessFactor = clamp(roughnessFactor + (n2 - 0.5) * 0.12 + (sc - 0.5) * 0.13 * tiny + pit * 0.18 + (cls == 1 ? 0.05 + (n1 - 0.5) * 0.14 : 0.0), 0.14, 0.9);
+          diffuseColor.rgb *= 0.97 + 0.1 * (n2 - 0.5) - pit * 0.16 - (cls == 1 ? 0.12 * n1 : 0.0); }
+        else if (cls == 3) { bmpH = n1 * 0.0002; bmpK = mid; roughnessFactor = clamp(roughnessFactor + (n1 - 0.5) * 0.25, 0.15, 0.9); diffuseColor.rgb *= 0.74 + 0.4 * n2 - 0.12 * smoothstep(0.55, 0.8, n1); } // 真鍮・金：くすみ
+        else if (cls == 4) { float g = fine > 0.0 ? vn(vObj * 420.0) : 0.5; bmpH = g * 0.0006 + n1 * 0.0009; bmpK = mid; // 革：しぼ
+          diffuseColor.rgb *= 0.7 + 0.42 * n1 * n2 + 0.16 * g; roughnessFactor = clamp(roughnessFactor + (n1 - 0.5) * 0.3, 0.32, 1.0); }
+        else if (cls == 5 || cls == 16) { // 布（16=揺れない布）：綾織り（近くだけ）と、使い込んだ色むら
+          float tw = sin((uv.x + uv.y) * 2600.0) * tiny; bmpH = tw * 0.00012 + vn(vObj * 24.0) * 0.0016; bmpK = mid;
+          diffuseColor.rgb *= 0.84 + 0.22 * n2 + 0.08 * (n1 - 0.5) + 0.07 * tw; }
         else if (cls == 9) { // 赤漆：黒っぽい血管のような筋が絡み、ところどころ斑に暗い
           vec3 q = vObj * vec3(17.0, 17.0, 4.5); q += vec3(vn(q * 0.8), vn(q * 0.8 + 7.3), vn(q * 0.8 + 3.1)) * 1.6;
           float v1 = abs(vn(q) - 0.5), v2 = abs(vn(q * 2.1 + 3.0) - 0.5), vein = smoothstep(0.075, 0.01, v1) + 0.7 * smoothstep(0.045, 0.0, v2);
@@ -67,21 +78,39 @@ export function armorMaterial(opts = {}) {
           float ang = atan(vObj.y, vObj.x); vec2 q = vec2(ang * 1.3, vObj.z * 17.0); vec2 cell = floor(q); vec2 f = fract(q) - 0.5;
           f += (vec2(h3(vec3(cell, 1.0)), h3(vec3(cell, 2.0))) - 0.5) * 0.25;
           float r = length(f), a = atan(f.y, f.x), dir = h3(vec3(cell, 3.0)) > 0.5 ? 1.0 : -1.0;
-          float sp = sin(r * 40.0 - a * dir * 2.0), groove = smoothstep(0.35, 0.9, sp) * smoothstep(0.52, 0.4, r);
+          float sp = sin(r * 40.0 - a * dir * 2.0), groove = smoothstep(0.35, 0.9, sp) * smoothstep(0.52, 0.4, r); bmpH = -groove * 0.0012; bmpK = mid;
           diffuseColor.rgb *= mix(1.15 + 0.2 * n1, 0.18, groove); roughnessFactor = clamp(mix(roughnessFactor - 0.08, 0.75, groove) + (n1 - 0.5) * 0.15, 0.15, 0.9); }
-        else if (cls == 8) { diffuseColor.rgb *= 0.8 + 0.25 * vn(vObj * vec3(30.0, 3.0, 30.0)) + 0.06 * n1; }
-        else if (cls == 6) { // 鎖帷子：輪が横に並び、段ごとに半分ずれる
-          vec2 q = vec2((vObj.x + vObj.z) * 95.0, vObj.y * 120.0); q.x += 0.5 * floor(q.y);
-          vec2 f = fract(q) - 0.5; float d = length(f * vec2(1.0, 1.25));
-          mailH = smoothstep(0.5, 0.33, d) * smoothstep(0.08, 0.22, d);
-          diffuseColor.rgb *= 0.42 + 0.68 * mailH; roughnessFactor = mix(0.75, 0.38, mailH); }
+        else if (cls == 8) { vec3 wq = aN.z > 0.75 ? vObj * vec3(70.0, 5.0, 70.0) : (abs(vObN.y) > 0.9 ? vObj * vec3(70.0, 70.0, 5.0) : vObj * vec3(55.0, 55.0, 5.0)); float gr = vn(wq + n2 * 2.0); // 木目
+          bmpH = gr * 0.0006; bmpK = mid; diffuseColor.rgb *= 0.62 + 0.5 * gr + 0.12 * n2; roughnessFactor = clamp(roughnessFactor + (gr - 0.5) * 0.2, 0.3, 1.0); }
+        else if (cls == 11) { // 磨いた刃：刃の長さに沿った研ぎ目、わずかな曇り
+          float gr = fine > 0.0 ? vn(vec3(vObj.x * 1500.0, vObj.y * 1500.0, vObj.z * 30.0)) : 0.5, cl = vn(vObj * vec3(20.0, 60.0, 9.0));
+          roughnessFactor = clamp(roughnessFactor + (gr - 0.5) * 0.16 * fine + (cl - 0.5) * 0.14, 0.1, 0.8); diffuseColor.rgb *= 0.93 + 0.1 * cl + 0.05 * (gr - 0.5); bmpH = gr * 0.00002; bmpK = fine; }
+        else if (cls == 12) { // 毛並み（馬）：毛の流れと光沢
+          float st = vn(vec3(uv.x * 40.0, uv.y * 260.0, 3.0)); diffuseColor.rgb *= 0.8 + 0.25 * n2 + 0.18 * (st - 0.5) * mid; roughnessFactor = clamp(roughnessFactor + (st - 0.5) * 0.2, 0.3, 0.95); bmpH = st * 0.0008; bmpK = mid; }
+        else if (cls == 13) { // 髪・ひげ・たてがみ：縦の筋
+          float st = vn(vec3(uv.x * 300.0, uv.y * 14.0, 3.0)); diffuseColor.rgb *= 0.55 + 0.9 * st; bmpH = st * 0.002; bmpK = mid; }
+        else if (cls == 14) { // 肌
+          diffuseColor.rgb *= mix(vec3(0.95, 0.86, 0.82), vec3(1.05, 1.03, 1.0), n2) * (0.96 + 0.08 * n1); bmpH = n1 * 0.0003; bmpK = mid; }
+        else if (cls == 15) { // 漆の小札：縦に細い板が並ぶ
+          float c = fract(uv.x * 62.0), ed = smoothstep(0.0, 0.14, c) * smoothstep(1.0, 0.86, c); bmpH = ed * 0.0012; bmpK = mid; diffuseColor.rgb *= mix(1.0, 0.45 + 0.6 * ed, mid) * (0.9 + 0.2 * n2); }
+        else if (cls == 17) { // 威し糸：縦に並ぶ組紐
+          float c = fract(uv.x * 118.0), e = smoothstep(0.0, 0.22, c) * smoothstep(1.0, 0.78, c), wv = sin(uv.y * 1500.0 + abs(c - 0.5) * 12.0) * tiny; bmpH = (e + wv * 0.12) * 0.0011; bmpK = mid; diffuseColor.rgb *= mix(0.92, 0.5 + 0.55 * e + 0.1 * wv, mid) * (0.9 + 0.2 * n2); }
+        else if (cls == 6) { // 鎖帷子：輪が横に並び、段ごとに半分ずれる。遠くではなめらかな灰色へ溶かす（ちらつき防止）
+          vec2 q = uv * vec2(105.0, 135.0); float row = floor(q.y); q.x += 0.5 * mod(row, 2.0);
+          vec2 f = fract(q) - 0.5; float d = length(f * vec2(1.0, 1.05)), sd = f.x * (mod(row, 2.0) * 2.0 - 1.0);
+          float ringH = smoothstep(0.52, 0.4, d) * smoothstep(0.17, 0.3, d), vis = 1.0 - smoothstep(0.0009, 0.0034, px);
+          bmpH = ringH * (0.8 + sd * 0.8) * 0.0022 * vis + vn(vObj * 26.0) * 0.0022 * mid; bmpK = 1.0;
+          diffuseColor.rgb *= mix(0.62 + 0.2 * (n2 - 0.5), 0.2 + 0.95 * ringH, vis) ; roughnessFactor = mix(0.62, mix(0.85, 0.34, ringH), vis); metalK = mix(0.75, metalK, vis); }
       }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      if (mailH >= 0.0) { vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float hx = dFdx(mailH) * 0.6, hy = dFdy(mailH) * 0.6;
+      if (bmpK > 0.0) { vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float hx = dFdx(bmpH) * bmpK, hy = dFdy(bmpH) * bmpK;
         vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1) * faceDirection; vec3 g = sign(det) * (hx * r1 + hy * r2);
-        normal = normalize(abs(det) * normal - g); }`);
+        normal = normalize(abs(det) * normal - g); }`)
+      .replace('#include <opaque_fragment>', `{ int cls = int(vMR.z + 0.5); float fr = 1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);
+        if (cls == 5 || cls == 16) outgoingLight += diffuseColor.rgb * 0.22 * fr * fr * fr; else if (cls == 12) outgoingLight *= 1.0 + 0.35 * fr * fr; else if (cls == 14) outgoingLight += vec3(0.05, 0.016, 0.01) * fr; } // 布の毛羽・毛並み・肌のふち
+      #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'armorMR4';
+  m.customProgramCacheKey = () => 'armorMR7';
   return m;
 }
 
@@ -90,10 +119,10 @@ export function envDressing(scene) {
   const g = new THREE.CylinderGeometry(30, 30, 9, 64, 3, true), pos = g.attributes.position, col = [];
   for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), y = pos.getY(i), a = Math.atan2(x, z);
     const n = 0.5 + 0.25 * Math.sin(a * 7) + 0.15 * Math.sin(a * 23 + 1) + 0.1 * Math.sin(a * 3 + 2), top = y > 0 ? 1 : 0;
-    const c = top ? (n > 0.6 ? [0.62, 0.68, 0.76] : [0.2 + 0.1 * n, 0.25 + 0.1 * n, 0.2]) : [0.24 + 0.08 * n, 0.24 + 0.08 * n, 0.18]; col.push(...c); }
+    const c = top ? (n > 0.6 ? [0.62, 0.68, 0.76] : [0.2 + 0.1 * n, 0.25 + 0.1 * n, 0.2]) : [0.32 + 0.08 * n, 0.31 + 0.08 * n, 0.24]; col.push(...c); }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })); m.position.y = 1.5; scene.add(m);
-  const fl = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: 0x4a4436 })); fl.rotation.x = -Math.PI / 2; fl.position.y = -2.5; scene.add(fl);
+  const fl = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: 0x6e6656 })); fl.rotation.x = -Math.PI / 2; fl.position.y = -2.5; scene.add(fl);
   const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(2.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff2d0 })); sunDisc.position.set(-14, 22, 12); scene.add(sunDisc);
 }
 
@@ -133,13 +162,18 @@ export function ringPt(sec, th, out = 0) {
   r += out;
   return [(sec.x0 || 0) + s * r, sec.y + (sec.dy ? sec.dy(tw) : 0), (sec.z0 || 0) + c * r];
 }
-function lerpSec(a, b, t) {
-  const o = {}; for (const k of ['y', 'rx', 'zf', 'zb', 'x0', 'z0', 'ridge']) o[k] = (a[k] || 0) + ((b[k] || 0) - (a[k] || 0)) * t;
-  o.ridgeAt = a.ridgeAt; o.ridgeW = a.ridgeW; o.bump = t < 0.5 ? a.bump : b.bump; o.dy = (a.dy || b.dy) ? (tw => (a.dy ? a.dy(tw) : 0) * (1 - t) + (b.dy ? b.dy(tw) : 0) * t) : null;
+const _cr = (p0, p1, p2, p3, y0, y1, y2, y3, t) => { const h = y2 - y1; if (Math.abs(h) < 1e-6) return p1 + (p2 - p1) * t; const s = (p2 - p1) / h; // 単調3次補間（段差や折り返しは丸めすぎない）
+  let m1 = Math.abs(y1 - y0) < 1e-6 ? s : ((p1 - p0) / (y1 - y0) + s) / 2, m2 = Math.abs(y3 - y2) < 1e-6 ? s : ((p3 - p2) / (y3 - y2) + s) / 2; const L = 3 * Math.abs(s);
+  if (((p1 - p0) / (y1 - y0 || 1)) * s <= 0 && y1 !== y0) m1 = 0; if (((p3 - p2) / (y3 - y2 || 1)) * s <= 0 && y3 !== y2) m2 = 0; m1 = Math.max(-L, Math.min(L, m1)); m2 = Math.max(-L, Math.min(L, m2));
+  const t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * p1 + (t3 - 2 * t2 + t) * h * m1 + (3 * t2 - 2 * t3) * p2 + (t3 - t2) * h * m2; };
+export function lerpSec(a, b, t, a0, b1) {
+  const o = {}; a0 = a0 || a; b1 = b1 || b; o.y = a.y + (b.y - a.y) * t;
+  for (const k of ['rx', 'zf', 'zb', 'x0', 'z0', 'ridge', 'pw']) o[k] = _cr(a0[k] || 0, a[k] || 0, b[k] || 0, b1[k] || 0, a0.y, a.y, b.y, b1.y, t);
+  o.ridgeAt = a.ridgeAt; o.ridgeW = a.ridgeW; o.bump = a.bump || b.bump ? (tw => (a.bump ? a.bump(tw) : 0) * (1 - t) + (b.bump ? b.bump(tw) : 0) * t) : null; o.dy = (a.dy || b.dy) ? (tw => (a.dy ? a.dy(tw) : 0) * (1 - t) + (b.dy ? b.dy(tw) : 0) * t) : null;
   if (a.fl || b.fl) { const fa = a.fl || { ...b.fl, a: 0 }, fb = b.fl || { ...a.fl, a: 0 }; o.fl = { n: fa.n + (fb.n - fa.n) * t, a: fa.a + (fb.a - fa.a) * t, w: fa.w + (fb.w - fa.w) * t, c: fa.c || 0 }; }
   return o;
 }
-export function expand(secs, sub) { if (sub <= 1) return secs; const out = []; for (let i = 0; i < secs.length - 1; i++) for (let k = 0; k < sub; k++) out.push(lerpSec(secs[i], secs[i + 1], k / sub)); out.push(secs[secs.length - 1]); return out; }
+export function expand(secs, sub) { if (sub <= 1) return secs; const out = []; for (let i = 0; i < secs.length - 1; i++) for (let k = 0; k < sub; k++) out.push(lerpSec(secs[i], secs[i + 1], k / sub, secs[i - 1], secs[i + 2])); out.push(secs[secs.length - 1]); return out; }
 export function loft(secs, seg, o = {}) {
   const S = expand(secs, o.sub || 1), t0 = o.t0 ?? -Math.PI, t1 = o.t1 ?? Math.PI, full = o.t0 === undefined && o.t1 === undefined;
   const cols = full ? seg : seg + 1, pos = [], idx = [];
@@ -157,6 +191,27 @@ export function rim(sec, seg, r, o = {}) {
 // リベット（小さな半球）を断面上に
 export function rivet(gb, sec, th, mat = 'metal', r = 0.006) { if (!gb.ctx.detail) return; const [x, y, z] = ringPt(sec, th, 0.002); const g = sph(r, 6, 4, 0, Math.PI * 2, 0, Math.PI / 2); const n = new THREE.Vector3(Math.sin(th), 0, Math.cos(th));
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)); X(g, [x, y, z]); gb.add(g, mat); }
+
+// 線に沿って楕円〜角丸の断面をつなぐ。secs: {p:[x,y,z], a(ref向きの半径), b, n(2=楕円,8=角), off(θ)} ref=a の向き
+const _T = new THREE.Vector3(), _A = new THREE.Vector3(), _B = new THREE.Vector3(), _P = new THREE.Vector3();
+export function sweep(secs, seg, o = {}) {
+  let S = secs; if (o.sub > 1) { S = []; const c = new THREE.CatmullRomCurve3(secs.map(q => new THREE.Vector3(...q.p)), false, 'centripetal'); const at = (k, i, f) => { const v = j => { const q = secs[Math.max(0, Math.min(secs.length - 1, j))]; return q[k] ?? (k === 'n' ? 2 : 0); }; const p1 = v(i), p2 = v(i + 1), m1 = (p2 - v(i - 1)) / 2, m2 = (v(i + 2) - p1) / 2, lo = Math.min(p1, p2), hi = Math.max(p1, p2), f2 = f * f, f3 = f2 * f;
+      return Math.max(lo - (hi - lo) * 0.12, Math.min(hi + (hi - lo) * 0.12, (2 * f3 - 3 * f2 + 1) * p1 + (f3 - 2 * f2 + f) * m1 + (3 * f2 - 2 * f3) * p2 + (f3 - f2) * m2)); };
+    for (let i = 0; i < secs.length - 1; i++) for (let k = 0; k < o.sub; k++) { const f = k / o.sub, q = c.getPoint((i + f) / (secs.length - 1)); S.push({ p: [q.x, q.y, q.z], a: at('a', i, f), b: at('b', i, f), n: at('n', i, f), off: secs[i].off }); } S.push(secs[secs.length - 1]); }
+  const ref = new THREE.Vector3(...(o.ref || [1, 0, 0])), t0 = o.t0 ?? 0, t1 = o.t1 ?? Math.PI * 2, full = o.t0 === undefined, cols = full ? seg : seg + 1, pos = [], idx = [];
+  for (let i = 0; i < S.length; i++) { const q = S[i], pa = S[Math.max(0, i - 1)].p, pb = S[Math.min(S.length - 1, i + 1)].p; _T.set(pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]).normalize();
+    if (o.axis) _T.set(...o.axis); _A.copy(ref).addScaledVector(_T, -ref.dot(_T)); if (_A.lengthSq() < 1e-6) _A.set(0, 1, 0).addScaledVector(_T, -_T.y); _A.normalize(); _B.crossVectors(_T, _A);
+    for (let j = 0; j < cols; j++) { const th = t0 + (t1 - t0) * j / seg, c = Math.cos(th), sn = Math.sin(th), e = 2 / (q.n || 2), of = 1 + (q.off ? q.off(th, i / (S.length - 1)) : 0), ca = Math.sign(c) * Math.pow(Math.abs(c), e) * q.a * of, sb = Math.sign(sn) * Math.pow(Math.abs(sn), e) * (q.b ?? q.a) * of;
+      pos.push(q.p[0] + _A.x * ca + _B.x * sb, q.p[1] + _A.y * ca + _B.y * sb, q.p[2] + _A.z * ca + _B.z * sb); } }
+  for (let i = 0; i < S.length - 1; i++) for (let j = 0; j < seg; j++) { const a = i * cols + j, b = i * cols + (j + 1) % cols, c = a + cols, d = b + cols; idx.push(a, b, c, b, d, c); }
+  const cap = (i, inv) => { const st = pos.length / 3; for (let j = 0; j < cols; j++) pos.push(pos[(i * cols + j) * 3], pos[(i * cols + j) * 3 + 1], pos[(i * cols + j) * 3 + 2]); pos.push(...S[i].p); for (let j = 0; j < seg; j++) { const a = st + j, b = st + (j + 1) % cols, c = st + cols; inv ? idx.push(b, a, c) : idx.push(a, b, c); } };
+  if (o.cap !== false && full) { cap(0, true); cap(S.length - 1, false); }
+  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); if (o.flat) g = g.toNonIndexed(); g.computeVertexNormals(); return g;
+}
+// 格子の面：fn(u,v)→[x,y,z]
+export function gridGeo(nu, nv, fn) { const pos = [], idx = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) pos.push(...fn(i / nu, j / nv));
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g; }
 
 export class GB {
   constructor(ctx) { this.ctx = ctx; this.list = []; }
@@ -183,6 +238,12 @@ export function makeCtx(team, set, detail) {
       if (name === 'cloth') return [TEAM_CLOTH[team], 0, 0.85, 5];
       if (name === 'cloth2') return TEAM_GILT[team] ? [TEAM_CLOTH2[team], 0.6, 0.35, 3] : [TEAM_CLOTH2[team], 0, 0.85, 5];
       if (name === 'clothD') return [new THREE.Color(TEAM_CLOTH[team]).multiplyScalar(0.55).getHex(), 0, 0.9, 5];
+      if (name === 'hose') return [new THREE.Color(TEAM_CLOTH[team]).multiplyScalar(0.5).getHex(), 0, 0.9, 16];
+      if (name === 'paint') return [TEAM_CLOTH[team], 0, 0.62, 16];
+      if (name === 'paint2') return TEAM_GILT[team] ? [TEAM_CLOTH2[team], 0.55, 0.4, 3] : [TEAM_CLOTH2[team], 0, 0.62, 16];
+      if (name === 'lace') return [TEAM_CLOTH[team], 0, 0.7, 17];
+      if (name === 'lace2') return [TEAM_CLOTH2[team], 0, 0.7, 17];
+      if (name === 'plume') return [TEAM_CLOTH[team], 0, 0.85, 13]; if (name === 'clothM' || name === 'plumeM' || name === 'plumeD') { const c = new THREE.Color(TEAM_CLOTH[team]), g = (c.r + c.g + c.b) / 3; c.lerp(new THREE.Color(g, g, g), 0.35).multiplyScalar(name === 'plumeD' ? 0.35 : 0.7); return [c.getHex(), 0, 0.9, name === 'clothM' ? 5 : 13]; } if (name === 'plume2') return [0xe8e2d4, 0, 0.85, 13];
       if (name === 'metal') return PAL[steel];
       if (name === 'metalD') return steel === 'black' ? [0x1a1b1f, 0.8, 0.5, 2] : PAL.steelD;
       if (name === 'trim') return set && set.trim ? PAL[set.trim] : (steel === 'black' ? PAL.gold : PAL.steelD);
@@ -226,8 +287,8 @@ export const ARMORS = {
     helm: 'hounskull', torso: 'jupon', arm: 'plate14', leg: 'plate14',
   },
   black: {
-    name: '黒騎士', era: '16世紀・エッチング甲冑', def: 0.58, spd: 0.94, shield: 'heater', steel: 'black', trim: 'gold',
-    desc: '黒染めの鋼に金の縁取り。羽根飾りのクローズヘルムと、紋章入りの垂れ布。',
+    name: '黒騎士', era: '15世紀ごろの実戦鎧をもとにした創作', def: 0.58, spd: 0.94, shield: 'heater', steel: 'black', trim: 'gold',
+    desc: '黒鉄の実戦鎧に、金の細い縁取り。とがった兜の後ろで、ふさふさの毛飾りが揺れる。首巻きと革帯、腿までの布。',
     helm: 'close', torso: 'blackKnight', arm: 'smooth', leg: 'smooth',
   },
   brigandine: {
@@ -517,56 +578,8 @@ export function buildBody(team, armorId, detail) {
 }
 export function buildLightHelm(team, detail) { return buildLightHelmNew(team, detail); }
 
-// ============================================================
-// 盾（原点=持ち手。+z が表）
-// ============================================================
-function heaterShape(w, h) { const s = new THREE.Shape(); s.moveTo(-w / 2, h * 0.36); s.lineTo(w / 2, h * 0.36); s.lineTo(w / 2, h * 0.02);
-  s.bezierCurveTo(w / 2, -h * 0.3, w * 0.22, -h * 0.52, 0, -h * 0.64); s.bezierCurveTo(-w * 0.22, -h * 0.52, -w / 2, -h * 0.3, -w / 2, h * 0.02); s.closePath(); return s; }
-function kiteShape(w, h) { const s = new THREE.Shape(); s.moveTo(-w / 2, h * 0.3); s.quadraticCurveTo(-w / 2, h * 0.5, 0, h * 0.5); s.quadraticCurveTo(w / 2, h * 0.5, w / 2, h * 0.3);
-  s.bezierCurveTo(w * 0.48, h * 0.0, w * 0.15, -h * 0.35, 0, -h * 0.5); s.bezierCurveTo(-w * 0.15, -h * 0.35, -w * 0.48, h * 0.0, -w / 2, h * 0.3); s.closePath(); return s; }
-// 軍ごとの紋章：青=山形 赤=十字 緑=斜め十字 金=横帯 紫=縦帯と横帯
-function emblem(gb, team, h, cy, zf, k) {
-  const at = (w, hh, x, y, rz) => { const g = X(box(w, hh, 0.006), [x, y, 0], [0, 0, rz || 0]); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + zf(p.getX(i))); g.computeVertexNormals(); gb.add(g, 'cloth2'); };
-  const t = team % 5, w = 0.06 * k;
-  if (t === 0) { at(w, h * 0.55, -0.1 * k, cy + 0.02, -0.62); at(w, h * 0.55, 0.1 * k, cy + 0.02, 0.62); }
-  else if (t === 1) { at(w, h * 1.0, 0, cy - 0.02); at(h * 0.68, w, 0, cy + h * 0.25); }
-  else if (t === 2) { at(w, h * 1.05, 0, cy, 0.62); at(w, h * 1.05, 0, cy, -0.62); }
-  else if (t === 3) { at(h * 0.85, w * 1.6, 0, cy + h * 0.1); at(h * 0.85, w * 0.6, 0, cy - h * 0.18); }
-  else { at(w * 1.4, h * 1.0, 0, cy); at(h * 0.6, w, 0, cy - h * 0.25); }
-}
-export function buildShield(team, kind, detail) {
-  const ctx = makeCtx(team, null, detail), gb = new GB(ctx), cs = detail ? 14 : 6;
-  if (kind === 'pavise') { // 大楯（パヴィース）：身の丈ほどの木の楯。縦の稜、表は布張りに軍の紋章、縁は鉄板
-    const W = 0.74, Hh = 1.42, s = new THREE.Shape(); s.moveTo(-W / 2, -0.72); s.lineTo(W / 2, -0.72); s.lineTo(W / 2 - 0.02, 0.58); s.quadraticCurveTo(0, 0.74, -W / 2 + 0.02, 0.58); s.closePath();
-    const bend = g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) - 0.32 * p.getX(i) ** 2); g.computeVertexNormals(); return g; };
-    gb.add(bend(X(ext(s, 0.04, 0.006, cs), [0, 0, -0.066])), 'wood');
-    gb.add(bend(X(ext(s, 0.004, 0, cs), [0, 0, -0.008])), 'cloth');
-    gb.add(X(box(0.045, Hh - 0.06, 0.03), [0, -0.05, -0.006]), 'woodD'); // 中央の稜（盛り上がった背骨）
-    { const pts = s.getPoints(detail ? 30 : 10).map(p => new THREE.Vector3(p.x, p.y, -0.32 * p.x * p.x - 0.004)); gb.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), detail ? 60 : 18, 0.012, 4, true), 'steelD'); }
-    emblem(gb, team, 0.6, 0.12, x => -0.32 * x * x + 0.012, 1.3);
-    gb.add(X(box(0.7, 0.05, 0.06), [0, -0.69, -0.03]), 'woodD');
-    for (const x of [-0.12, 0.12]) gb.add(X(tor(0.05, 0.009, 4, 8, Math.PI), [x, 0.08, -0.1], [0, Math.PI / 2, Math.PI / 2]), 'leather');
-    return gb.build();
-  }
-  // 実物の盾：板を横に反らせた木の芯、表は塗装、縁は金具、中央に鋲（ボス）。裏は前腕を通す革ベルト2本（エナーム）と首掛けベルト（ギージ）
-  const sh = kind === 'kite' ? kiteShape(0.5, 1.05) : heaterShape(0.56, 0.72), bend = g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) - 0.5 * p.getX(i) ** 2); g.computeVertexNormals(); return g; };
-  gb.add(bend(X(ext(sh, 0.026, 0.004, cs), [0, 0, -0.036])), 'wood');
-  gb.add(bend(X(ext(sh, 0.003, 0, cs), [0, 0, -0.003])), 'cloth'); // 塗装面
-  { const pts = sh.getPoints(detail ? 40 : 14).map(p => new THREE.Vector3(p.x, p.y, -0.5 * p.x * p.x - 0.002)); const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), detail ? 80 : 24, 0.008, 4, true); gb.add(g, 'steelD'); }
-  emblem(gb, team, kind === 'kite' ? 0.4 : 0.31, kind === 'kite' ? 0 : -0.04, x => -0.5 * x * x + 0.003, 1);
-  gb.add(X(sph(kind === 'kite' ? 0.05 : 0.04, detail ? 12 : 6, detail ? 6 : 3, 0, Math.PI * 2, 0, Math.PI / 2), [0, kind === 'kite' ? 0.1 : 0.05, 0.004], [Math.PI / 2, 0, 0], [1, 0.6, 1]), 'steel');
-  for (const x of [-0.11, 0.11]) gb.add(X(tor(0.05, 0.009, 4, detail ? 12 : 6, Math.PI), [x, 0.08, -0.07], [0, Math.PI / 2, Math.PI / 2]), 'leather'); // エナーム
-  gb.add(tube([[-0.2, 0.22, -0.045], [-0.08, 0.3, -0.07], [0.08, 0.3, -0.07], [0.2, 0.22, -0.045]], 0.008, detail ? 12 : 4, 3), 'leatherD'); // ギージ
-  if (detail) for (const [x, y] of [[-0.18, 0.2], [0.18, 0.2], [-0.12, -0.15], [0.12, -0.15]]) gb.add(X(sph(0.007, 6, 4), [x, y, -0.5 * x * x + 0.003]), 'brass');
-  return gb.build();
-}
-
-// ============================================================
-// 武器（原点=右手の握り。+z が切っ先の向き）
-// ============================================================
-function bladeShape(w, len, tipLen) { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w * 0.32, len - tipLen); s.quadraticCurveTo(w * 0.18, len - tipLen * 0.3, 0, len);
-  s.quadraticCurveTo(-w * 0.18, len - tipLen * 0.3, -w * 0.32, len - tipLen); s.closePath(); return s; }
-function addAlongZ(gb, geo, z, mat) { gb.add(X(geo, [0, 0, z], [Math.PI / 2, 0, 0]), mat); }
+// 盾・武器の形は weapons.js
+export const buildShield = (team, kind, detail) => buildShieldNew(team, kind, detail);
 export const WEAPONS = {
   glaive: { name: '偃月矛', desc: '長さ約3.2m。反り返った大刃の背に二つの棘、渦巻きを彫った青銅の口金、赤漆の太い柄。広く薙ぎ払い、一度に大勢を斬る。重いぶん振りは遅い。', dmg: 42, range: 4.75, cd: 0.95, maxHits: 8, cone: 0.0, swing: 'sweep', twoHand: true, block: 0.4 },
   longsword: { name: 'ロングソード', desc: '両手持ちの長剣（15世紀ドイツ型）。速さと威力のバランスが良い。', dmg: 48, range: 3.3, cd: 0.48, maxHits: 6, cone: 0.3, swing: 'diag', twoHand: true, block: 0.35 },
@@ -583,226 +596,15 @@ export const WEAPONS = {
 };
 export const WEAPON_IDS = Object.keys(WEAPONS).filter(k => !WEAPONS[k].cmd);
 
-// 偃月矛の刃の輪郭 (u=柄の先へ, v=刃側がマイナス, m)。参考画像の写真から点を拾ってなめらかにつないだもの
-const OKI_BODY = [0.101,-0.076,-0.004,-0.059,0.026,0.050,0.036,0.051,0.045,0.051,0.054,0.051,0.063,0.052,0.074,0.053,0.087,0.056,0.102,0.060,0.119,0.066,0.137,0.072,0.156,0.079,0.175,0.086,0.193,0.093,0.211,0.099,0.229,0.106,0.247,0.112,0.265,0.118,0.283,0.125,0.301,0.131,0.322,0.116,0.342,0.100,0.363,0.085,0.382,0.075,0.400,0.069,0.418,0.067,0.435,0.068,0.451,0.070,0.466,0.074,0.480,0.081,0.493,0.089,0.504,0.098,0.514,0.109,0.522,0.121,0.529,0.133,0.535,0.145,0.541,0.155,0.545,0.165,0.550,0.174,0.554,0.184,0.566,0.178,0.578,0.171,0.590,0.164,0.603,0.159,0.618,0.155,0.635,0.153,0.654,0.151,0.673,0.151,0.693,0.153,0.712,0.157,0.731,0.163,0.749,0.172,0.768,0.182,0.785,0.194,0.802,0.207,0.817,0.222,0.832,0.238,0.846,0.256,0.859,0.275,0.871,0.295,0.882,0.315,0.892,0.337,0.901,0.359,0.911,0.382,0.920,0.404,0.909,0.388,0.901,0.372,0.892,0.354,0.883,0.331,0.872,0.303,0.861,0.270,0.848,0.237,0.834,0.206,0.818,0.175,0.800,0.145,0.781,0.116,0.762,0.089,0.742,0.066,0.722,0.045,0.702,0.028,0.680,0.012,0.655,-0.001,0.628,-0.013,0.598,-0.023,0.566,-0.032,0.532,-0.040,0.495,-0.045,0.456,-0.050,0.417,-0.054,0.378,-0.056,0.337,-0.057,0.297,-0.058,0.262,-0.058,0.235,-0.059,0.215,-0.059,0.198,-0.059,0.180,-0.059];
-const OKI_BAND = [0.186,-0.127,0.204,-0.125,0.221,-0.124,0.241,-0.122,0.266,-0.120,0.300,-0.118,0.340,-0.116,0.383,-0.113,0.424,-0.109,0.464,-0.103,0.504,-0.097,0.543,-0.089,0.580,-0.079,0.614,-0.067,0.646,-0.054,0.676,-0.039,0.704,-0.022,0.729,-0.002,0.751,0.020,0.771,0.044,0.790,0.070,0.809,0.099,0.827,0.131,0.843,0.163,0.858,0.196,0.870,0.230,0.881,0.265,0.890,0.298,0.898,0.327,0.905,0.350,0.910,0.369,0.915,0.386,0.920,0.404,0.909,0.388,0.901,0.372,0.892,0.354,0.883,0.331,0.872,0.303,0.861,0.270,0.848,0.237,0.834,0.206,0.818,0.175,0.800,0.145,0.781,0.116,0.762,0.089,0.742,0.066,0.722,0.045,0.702,0.028,0.680,0.012,0.655,-0.001,0.628,-0.013,0.598,-0.023,0.566,-0.032,0.532,-0.040,0.495,-0.045,0.456,-0.050,0.417,-0.054,0.378,-0.056,0.337,-0.057,0.297,-0.058,0.262,-0.058,0.235,-0.059,0.215,-0.059,0.198,-0.059,0.180,-0.059];
-const WPN_BUILD = {
-  glaive(gb, d) { // 偃月矛：全長約3.2m（柄1.97m・口金0.33m・刃0.92m）。参考画像から輪郭を写し取った比率
-    const sg = d ? 20 : 8, Z0 = 1.28; // Z0 = 刃の付け根（口金の上端）
-    addAlongZ(gb, cyl(0.034, 0.035, 1.97, sg), -0.025, 'lacquerR'); // 赤漆の柄
-    addAlongZ(gb, cyl(0.039, 0.039, 0.035, sg), -1.01, 'black'); addAlongZ(gb, cyl(0.031, 0.039, 0.03, sg), -1.04, 'black'); // 石突きの黒い金具
-    addAlongZ(gb, cyl(0.042, 0.042, 0.02, sg), 0.96, 'bronzeE'); // 口金の下の輪
-    { const L = lathe([[0.039, 0], [0.052, 0.02], [0.066, 0.1], [0.079, 0.2], [0.088, 0.29], [0.094, 0.312], [0.09, 0.33], [0.065, 0.345], [0.035, 0.352]], sg); X(L, [0, 0, 0.95], [Math.PI / 2, 0, 0]); gb.add(L, 'bronzeE'); } // 渦巻き彫りの口金
-    if (d) for (const z of [0.98, 1.24]) gb.add(X(tor(z > 1.1 ? 0.092 : 0.055, 0.004, 4, sg), [0, 0, z]), 'gold');
-    const poly = a => { const sh = new THREE.Shape(); sh.moveTo(a[0], a[1]); for (let i = 2; i < a.length; i += 2) sh.lineTo(a[i], a[i + 1]); sh.closePath(); return sh; };
-    const bt = d ? 0.012 : 0.014, bb = ext(poly(OKI_BODY), bt, d ? 0.004 : 0, 1); bb.applyMatrix4(UZVNY); X(bb, [-bt / 2, 0, Z0]); gb.add(bb, 'steelL'); // 磨いた刃の本体
-    const et = 0.006, eb = ext(poly(OKI_BAND), et, d ? 0.003 : 0, 1); eb.applyMatrix4(UZVNY); X(eb, [-et / 2, 0, Z0]); gb.add(eb, 'steelB'); // 刃先の暗い研ぎ帯（薄い）
-    gb.add(X(box(0.03, 0.12, 0.05), [0, 0, Z0 + 0.012]), 'bronzeE'); // 刃の茎を押さえる座金
-  },
-  baton(gb, d) { // 指揮杖：黒漆の短い杖に金の石突きと頭飾り（握りが原点）
-    const sg = d ? 12 : 6;
-    addAlongZ(gb, cyl(0.016, 0.018, 0.62, sg), 0.16, 'black');
-    addAlongZ(gb, cyl(0.022, 0.022, 0.05, sg), 0.46, 'gold'); addAlongZ(gb, cyl(0.02, 0.02, 0.03, sg), -0.15, 'gold');
-    gb.add(X(sph(0.034, sg, 8), [0, 0, 0.5]), 'gold');
-    if (d) for (const z of [0.0, 0.3]) gb.add(X(tor(0.018, 0.003, 4, sg), [0, 0, z]), 'gold');
-  },
-  longsword(gb, d) {
-    const cs = d ? 12 : 6;
-    const b = ext(bladeShape(0.05, 0.98, 0.2), 0.006, 0.003, cs); b.applyMatrix4(LEN_Z); X(b, [-0.003, 0, 0.1]); gb.add(b, 'steelL');
-    gb.add(X(box(0.008, 0.012, 0.75), [0, 0, 0.47]), 'steelD'); // 樋（フラー）
-    gb.add(X(box(0.012, 0.29, 0.03), [0, 0, 0.085]), 'steel'); // 十字鍔
-    for (const sy of [-1, 1]) gb.add(X(sph(0.016, 6, 6), [0, sy * 0.15, 0.085]), 'steel');
-    addAlongZ(gb, cyl(0.016, 0.018, 0.26, 8), -0.06, 'leather');
-    gb.add(X(sph(0.032, 10, 8), [0, 0, -0.21], [0, 0, 0], [0.7, 1, 1]), 'steel');
-  },
-  arming(gb, d) {
-    const cs = d ? 10 : 5;
-    const b = ext(bladeShape(0.048, 0.76, 0.16), 0.006, 0.003, cs); b.applyMatrix4(LEN_Z); X(b, [-0.003, 0, 0.09]); gb.add(b, 'steelL');
-    gb.add(X(box(0.012, 0.22, 0.028), [0, 0, 0.075]), 'steel');
-    addAlongZ(gb, cyl(0.016, 0.017, 0.13, 8), 0.0, 'leather');
-    gb.add(X(sph(0.03, 10, 8), [0, 0, -0.08], [0, 0, 0], [0.7, 1, 1]), 'brass');
-  },
-  poleaxe(gb, d) { // 斧刃＋槌＋穂先＋ランゲット（柄の補強板）
-    const cs = d ? 12 : 6;
-    addAlongZ(gb, cyl(0.02, 0.02, 1.9, d ? 10 : 6), 0.35, 'wood');
-    for (const sx of [-1, 1]) gb.add(X(box(0.006, 0.014, 0.6), [sx * 0.021, 0, 0.98]), 'steelD'); // ランゲット
-    const ax = new THREE.Shape(); ax.moveTo(0, 0.03); ax.lineTo(0.05, 0.04); ax.quadraticCurveTo(0.1, -0.06, 0.2, -0.05); ax.quadraticCurveTo(0.25, -0.16, 0.18, -0.27); ax.quadraticCurveTo(0.1, -0.2, -0.04, -0.24); ax.quadraticCurveTo(0.02, -0.12, 0, -0.03); ax.closePath();
-    const ag = ext(ax, 0.01, 0.004, cs); ag.applyMatrix4(UZVNY); X(ag, [-0.005, 0, 1.22]); gb.add(ag, 'steel'); // 斧（+y＝拳の側）
-    gb.add(X(box(0.045, 0.1, 0.05), [0, -0.07, 1.3]), 'steel'); // 槌（反対側）
-    for (let k = 0; k < 6; k++) gb.add(X(cone(0.009, 0.022, 4), [((k % 2) - 0.5) * 0.026, -0.127, 1.28 + Math.floor(k / 2) * 0.02], [Math.PI, 0, 0]), 'steel'); // ぎざぎざの槌面
-    { const sp = new THREE.Shape(); sp.moveTo(-0.022, 0); sp.quadraticCurveTo(-0.04, 0.12, 0, 0.4); sp.quadraticCurveTo(0.04, 0.12, 0.022, 0); sp.closePath(); const g = ext(sp, 0.008, 0.004, cs); g.applyMatrix4(LEN_Z); X(g, [-0.004, 0, 1.34]); gb.add(g, 'steelL'); } // 木の葉形の穂先
-    addAlongZ(gb, cyl(0.03, 0.03, 0.04, 8), 0.75, 'steel'); // ロンデル鍔
-    addAlongZ(gb, cone(0.02, 0.12, 6), -0.66, 'steel');
-  },
-  dual(gb, d) { // 双剣の片方：少し幅広の短めの剣
-    const cs = d ? 12 : 6, b = ext(bladeShape(0.056, 0.68, 0.2), 0.006, 0.003, cs); b.applyMatrix4(LEN_Z); X(b, [-0.003, 0, 0.085]); gb.add(b, 'steelL');
-    gb.add(X(box(0.008, 0.014, 0.42), [0, 0, 0.3]), 'steelD'); // 樋
-    const g = tube([[0, -0.1, 0.1], [0, -0.06, 0.075], [0, 0, 0.07], [0, 0.06, 0.075], [0, 0.1, 0.1]], 0.011, d ? 14 : 6, d ? 6 : 4); gb.add(g, 'gold'); // 切っ先側へ反った鍔
-    addAlongZ(gb, cyl(0.016, 0.018, 0.15, 8), -0.005, 'leatherD'); if (d) for (let i = 0; i < 4; i++) gb.add(X(tor(0.0175, 0.0025, 4, 10), [0, 0, -0.06 + i * 0.035]), 'gold');
-    gb.add(X(sph(0.027, 10, 8), [0, 0, -0.095]), 'gold'); gb.add(X(tube([[0, 0, -0.11], [0, 0.03, -0.15], [0, 0.02, -0.22]], 0.008, 6, 4)), 'cloth');
-  },
-  katana(gb, d) { // 刀：反りのある刀身（刃が +y、峰が -y。切っ先は峰の側へ反る）、丸い鍔、白い鮫皮に黒い柄巻き
-    const L = 0.74, z0 = 0.055, n = d ? 28 : 8, sori = 0.03, cen = t => -sori * t * t, wid = t => 0.033 - 0.007 * t;
-    const sh = new THREE.Shape(), band = new THREE.Shape(), tk = 0.9, E = 1; // E：刃の側（+1 で +y＝拳の指関節の側。三人称の握りではこれで刃が下・前を向く）
-    sh.moveTo(E * (cen(0) - wid(0) / 2), 0); for (let i = 0; i <= n; i++) { const t = i / n * tk; sh.lineTo(E * (cen(t) + wid(t) / 2), t * L); }
-    const ex = cen(tk) + wid(tk) / 2, sp = cen(1) - wid(1) / 2 + 0.003; sh.quadraticCurveTo(E * (ex - 0.002), L * 0.985, E * (sp), L); // 切っ先（ふくら）
-    for (let i = n; i >= 0; i--) { const t = i / n; sh.lineTo(E * (cen(t) - wid(t) / 2), t * L); } sh.closePath();
-    const b = ext(sh, 0.0065, 0.0025, d ? 6 : 3); b.applyMatrix4(LEN_Z); X(b, [-0.00325, 0, z0]); gb.add(b, 'steel');
-    band.moveTo(E * (cen(0) + wid(0) * 0.12), 0); for (let i = 0; i <= n; i++) { const t = i / n * tk; band.lineTo(E * (cen(t) + wid(t) / 2), t * L); } // 刃文（刃の側の白い帯）
-    for (let i = n; i >= 0; i--) { const t = i / n * tk; band.lineTo(E * (cen(t) + wid(t) * (0.12 + 0.06 * Math.sin(t * 40))), t * L); } band.closePath();
-    const bb = ext(band, 0.0072, 0, 1); bb.applyMatrix4(LEN_Z); X(bb, [-0.0036, 0, z0]); gb.add(bb, 'steelL');
-    gb.add(X(box(0.012, 0.036, 0.03), [0, 0, z0 - 0.005]), 'gold'); // はばき
-    addAlongZ(gb, cyl(0.045, 0.045, 0.009, d ? 24 : 8), 0.034, 'black'); if (d) gb.add(X(tor(0.045, 0.003, 4, 24), [0, 0, 0.034]), 'gold'); // 鍔
-    addAlongZ(gb, cyl(0.018, 0.018, 0.012, 8), 0.024, 'gold'); // 切羽
-    addAlongZ(gb, cyl(0.0165, 0.0175, 0.27, d ? 10 : 6), -0.115, 'white'); // 柄（鮫皮）
-    if (d) for (const ph of [0, Math.PI]) for (const dir of [1, -1]) { const pts = []; for (let i = 0; i <= 40; i++) { const z = 0.015 - 0.26 * i / 40, a = ph + dir * z * 48; pts.push([Math.cos(a) * 0.0185, Math.sin(a) * 0.0185, z]); } gb.add(tube(pts, 0.0032, 60, 4), 'black'); } // 菱形の柄巻き
-    else addAlongZ(gb, cyl(0.0185, 0.0185, 0.2, 6), -0.115, 'black');
-    addAlongZ(gb, cyl(0.019, 0.017, 0.022, d ? 10 : 6), -0.255, 'black'); // 柄頭
-    if (d) for (const sy of [1, -1]) gb.add(X(box(0.006, 0.012, 0.03), [sy * 0.019, 0, -0.12]), 'gold'); // 目貫
-  },
-  dagger(gb, d) { // ロンデル・ダガー：円い鍔と柄頭、細く鋭い刃
-    const b = ext(bladeShape(0.034, 0.36, 0.16), 0.007, 0.003, d ? 10 : 5); b.applyMatrix4(LEN_Z); X(b, [-0.0035, 0, 0.06]); gb.add(b, 'steelL');
-    addAlongZ(gb, cyl(0.042, 0.042, 0.012, d ? 20 : 8), 0.055, 'gold'); addAlongZ(gb, cyl(0.038, 0.038, 0.014, d ? 20 : 8), -0.085, 'gold');
-    addAlongZ(gb, cyl(0.016, 0.019, 0.13, 8), -0.015, 'leatherD'); if (d) for (let i = 0; i < 4; i++) gb.add(X(tor(0.0185, 0.0025, 4, 10), [0, 0, -0.065 + i * 0.033]), 'brass');
-  },
-  mace(gb, d) {
-    addAlongZ(gb, cyl(0.016, 0.017, 0.62, 8), 0.2, 'steelD');
-    addAlongZ(gb, cyl(0.019, 0.019, 0.16, 8), -0.02, 'leather');
-    gb.add(X(sph(0.028, 8, 6), [0, 0, -0.12]), 'steel');
-    gb.add(X(sph(0.035, 10, 8), [0, 0, 0.5]), 'steel');
-    const f = new THREE.Shape(); f.moveTo(0, 0); f.lineTo(0.03, 0); f.quadraticCurveTo(0.075, 0.07, 0.03, 0.17); f.lineTo(0, 0.17); f.closePath();
-    for (let k = 0; k < 7; k++) { const g = ext(f, 0.006, 0.002, d ? 8 : 4); X(g, [0, 0, -0.003]); g.applyMatrix4(LEN_Z); X(g, [0, 0, 0.42], [0, 0, k * Math.PI * 2 / 7]); gb.add(g, 'steel'); }
-    addAlongZ(gb, cone(0.015, 0.05, 6), 0.62, 'steel');
-  },
-  lance(gb, d) { // 騎士の戦ランス：細くなる柄にらせんの塗り、溝を彫った大きなヴァンプレート、細い鋼の穂先、燕尾の小旗
-    const sg = d ? 14 : 6, L0 = 0.36, L1 = 2.95, r0 = 0.058, r1 = 0.019, rad = z => r0 + (r1 - r0) * (z - L0) / (L1 - L0);
-    addAlongZ(gb, cyl(r1, r0, L1 - L0, sg), (L0 + L1) / 2, 'cloth'); // 柄（先へ細く）
-    if (d) for (const ph of [0, Math.PI]) { const pts = []; for (let i = 0; i <= 90; i++) { const z = L0 + (L1 - 0.15 - L0) * i / 90, a = ph + z * 7.5, r = rad(z) + 0.002; pts.push([Math.cos(a) * r, Math.sin(a) * r, z]); }
-      gb.add(tube(pts, 0.012, 200, 5), 'cloth2'); } // らせんの塗り分け（太い帯）
-    else for (let i = 0; i < 6; i++) { const z = 0.6 + i * 0.38, r = rad(z) + 0.002; addAlongZ(gb, cyl(r, r, 0.12, sg), z, 'cloth2'); }
-    // ヴァンプレート：手を守る漏斗形の鍔（溝と金の縁）
-    const vp = lathe([[0.034, 0], [0.06, 0.05], [0.12, 0.17], [0.2, 0.27], [0.212, 0.29], [0.2, 0.3]], d ? 28 : 10); X(vp, [0, 0, 0.36], [-Math.PI / 2, 0, 0]); gb.add(vp, 'steel');
-    if (d) { for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a); gb.add(tube([[c * 0.064, sn * 0.064, 0.305], [c * 0.13, sn * 0.13, 0.18], [c * 0.203, sn * 0.203, 0.085]], 0.0055, 8, 4), 'steelD'); } // 溝（放射状の稜線）
-      gb.add(X(tor(0.207, 0.009, 6, 32), [0, 0, 0.075]), 'gold'); gb.add(X(tor(0.045, 0.006, 5, 16), [0, 0, 0.36]), 'gold'); }
-    // 握りと石突き
-    addAlongZ(gb, cyl(0.032, 0.03, 0.42, sg), -0.1, 'leatherD');
-    if (d) for (let i = 0; i < 5; i++) gb.add(X(tor(0.033, 0.004, 4, 12), [0, 0, -0.27 + i * 0.08]), 'leather');
-    addAlongZ(gb, cyl(0.036, 0.04, 0.12, sg), -0.36, 'steelD'); gb.add(X(sph(0.04, sg, 6), [0, 0, -0.42], [0, 0, 0], [1, 1, 0.6]), 'steel');
-    // 穂先：口金・金の輪・細い四角の鋼
-    addAlongZ(gb, cyl(0.018, 0.024, 0.16, sg), L1 + 0.02, 'steelD'); gb.add(X(tor(0.024, 0.005, 4, 12), [0, 0, L1 - 0.05]), 'gold');
-    gb.add(X(cone(0.03, 0.34, 4), [0, 0, L1 + 0.27], [Math.PI / 2, Math.PI / 4, 0]), 'steelL'); /* 軸まわりに45°回してから前へ倒す */
-    // 燕尾の長旗：上下2枚の尾、縁に別色の帯、金の菱形の紋、なびき＋垂れ（両面）
-    { const Lh = L1 - 0.07, FL = 1.0, H = 0.36, N = 0.42, nu = d ? 22 : 7, nv = d ? 4 : 1;
-      const wave = u => Math.sin(u * 7.5 - 0.6) * 0.045 * Math.pow(u, 1.15), droop = u => 0.04 * u * u;
-      const top = u => H - 0.05 * u, bot = u => 0.05 * u, mid = u => (top(u) + bot(u)) / 2, gap = u => u > FL - N ? (u - FL + N) / N * 0.11 : 0;
-      const P3 = (u, v, xo) => [wave(u) + xo, 0.05 + v - droop(u), Lh - u]; /* 柄より少し上に浮かせて柄と重ならない */
-      const sheet = (u0, u1, lo, hi, xo, mat, n = nu, m = nv) => { const pos = [], idx = []; for (let i = 0; i <= n; i++) { const u = u0 + (u1 - u0) * i / n, a = lo(u), b = hi(u); for (let j = 0; j <= m; j++) pos.push(...P3(u, a + (b - a) * j / m, xo)); }
-        for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const q = i * (m + 1) + j, r = q + m + 1; idx.push(q, r, q + 1, q + 1, r, r + 1); }
-        for (const sd of [1, -1]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos.map((v, k) => k % 3 === 0 ? v + sd * 0.0015 : v), 3));
-          const ix = sd > 0 ? idx : idx.slice(); if (sd < 0) for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; } g.setIndex(ix); g.computeVertexNormals(); gb.add(g, mat); } };
-      sheet(0, FL, u => mid(u) + gap(u), top, 0, 'cloth'); sheet(0, FL, bot, u => mid(u) - gap(u), 0, 'cloth'); // 上と下の尾
-      const bw = 0.045; sheet(0, FL, u => top(u) - bw, top, 0.0012, 'cloth2', nu, 1); sheet(0, FL, bot, u => bot(u) + bw, 0.0012, 'cloth2', nu, 1); // 上下の縁の帯
-      sheet(0, 0.06, bot, top, 0.0012, 'cloth2', 2, nv); // 竿側の帯
-      // 菱形の紋（別色・両面）
-      { const cu = 0.24, cv = H / 2, rr = 0.085; sheet(cu - rr * 0.8, cu, u => cv - (u - cu + rr * 0.8) / (rr * 0.8) * rr, u => cv + (u - cu + rr * 0.8) / (rr * 0.8) * rr, 0.0024, 'cloth2', 4, 1);
-        sheet(cu, cu + rr * 0.8, u => cv - (cu + rr * 0.8 - u) / (rr * 0.8) * rr, u => cv + (cu + rr * 0.8 - u) / (rr * 0.8) * rr, 0.0024, 'cloth2', 4, 1); }
-      if (d) { const edge = f => { const pts = []; for (let i = 0; i <= 16; i++) { const u = FL * i / 16; pts.push(P3(u, f(u), 0)); } return pts; };
-        gb.add(tube(edge(top), 0.005, 24, 4), 'gold'); gb.add(tube(edge(bot), 0.005, 24, 4), 'gold'); } // 金の縁取り
-      gb.add(X(tor(r1 + 0.008, 0.007, 4, 12), [0, 0, Lh]), 'gold'); // 竿に結ぶ金の輪
-      gb.add(X(cyl(0.007, 0.007, H + 0.06, 5), [0, 0.02 + (H + 0.06) / 2, Lh]), 'leatherD'); gb.add(X(sph(0.014, 6, 4), [0, 0.05 + H + 0.03, Lh]), 'gold'); // 旗の芯と金の玉
-    }
-  },
-  spear(gb, d) {
-    addAlongZ(gb, cyl(0.017, 0.017, 2.7, d ? 8 : 5), 0.6, 'wood');
-    const s = new THREE.Shape(); s.moveTo(-0.025, 0); s.quadraticCurveTo(-0.045, 0.1, 0, 0.3); s.quadraticCurveTo(0.045, 0.1, 0.025, 0); s.closePath();
-    const g = ext(s, 0.006, 0.003, d ? 8 : 4); g.applyMatrix4(LEN_Z); X(g, [-0.003, 0, 1.97]); gb.add(g, 'steel');
-    addAlongZ(gb, cyl(0.02, 0.022, 0.08, 6), 1.95, 'steelD');
-  },
-  bow(gb, d) { // イングランドの長弓（握りが原点）
-    gb.add(tube([[0, -0.16, -0.9], [0, -0.05, -0.45], [0, 0, 0], [0, -0.05, 0.45], [0, -0.16, 0.9]], 0.014, d ? 20 : 10, d ? 6 : 4), 'wood');
-    gb.add(X(cyl(0.0025, 0.0025, 1.8, 3), [0, -0.16, 0], [Math.PI / 2, 0, 0]), 'string');
-    addAlongZ(gb, cyl(0.02, 0.02, 0.1, 6), 0, 'leather');
-  },
-};
-export function buildWeapon(kind, team, detail) { const gb = new GB(makeCtx(team, null, detail)); WPN_BUILD[kind](gb, detail); return gb.build(); }
-export function buildArrow() {
-  const gb = new GB(makeCtx(0, null, false));
-  gb.add(X(cyl(0.005, 0.005, 0.8, 4), [0, 0, 0], [Math.PI / 2, 0, 0]), 'wood');
-  gb.add(X(cone(0.012, 0.05, 4), [0, 0, 0.42], [Math.PI / 2, 0, 0]), 'steelD');
-  for (let k = 0; k < 3; k++) gb.add(X(box(0.002, 0.03, 0.1), [0, 0, -0.35], [0, 0, k * Math.PI * 2 / 3]), 'white');
-  return gb.build();
-}
+export const buildWeapon = (kind, team, detail) => buildWeaponNew(kind, team, detail);
+export const buildArrow = detail => buildArrowNew(detail);
 
 // ============================================================
 // 馬（原点=地面。体の中心 y≈1.3、前脚の付け根 z=+0.6、後脚 z=-0.6）
 // style: 'barded' = 自分の馬（全身の馬鎧）, 'caparison' = 騎兵（布の馬衣）, 'messenger'
 // ============================================================
 export const HORSE_JOINTS = { neck: [0, 1.52, 0.78], legs: [[-0.19, 1.2, 0.62], [0.19, 1.2, 0.62], [-0.19, 1.24, -0.62], [0.19, 1.24, -0.62]], saddleY: 1.72 };
-export function buildHorse(team, style, detail, steelSet) {
-  const ctx = makeCtx(team, steelSet ? ARMORS[steelSet] : null, detail), S = ctx.S;
-  const coat = style === 'barded' ? 'horseBlack' : style === 'messenger' ? 'horse' : (team ? 'horse' : 'horseBlack');
-  const body = new GB(ctx), neck = new GB(ctx), leg = new GB(ctx);
-  // --- 胴体 ---
-  body.add(X(new THREE.CapsuleGeometry(0.39, 0.95, S(6), S(16)), [0, 1.3, 0], [Math.PI / 2, 0, 0], [0.95, 1, 1.1]), coat);
-  body.add(X(sph(0.4, S(14), S(10)), [0, 1.33, 0.58], [0, 0, 0], [0.92, 1.05, 0.85]), coat);
-  body.add(X(sph(0.43, S(14), S(10)), [0, 1.36, -0.6], [0, 0, 0], [0.98, 1, 0.9]), coat);
-  body.add(tube([[0, 1.42, -1.0], [0, 1.25, -1.18], [0, 0.85, -1.22], [0, 0.55, -1.18]], 0.05, S(10), 5), 'hair'); // 尾
-  // 鞍
-  body.add(X(sph(0.24, S(12), S(6), 0, Math.PI * 2, 0, Math.PI / 2), [0, 1.66, 0.02], [0, 0, 0], [1.05, 0.35, 1.25]), 'leatherD');
-  body.add(X(cyl(0.14, 0.16, 0.16, S(10), true, -Math.PI / 2, Math.PI), [0, 1.78, 0.3], [0.2, 0, 0]), 'leatherD'); // 前橋
-  body.add(X(cyl(0.16, 0.18, 0.2, S(10), true, Math.PI / 2, Math.PI), [0, 1.8, -0.24], [-0.25, 0, 0]), 'leatherD'); // 後橋
-  for (const sx of [-1, 1]) { body.add(X(box(0.02, 0.5, 0.04), [sx * 0.42, 1.38, 0.08]), 'leatherD'); body.add(X(tor(0.05, 0.01, 4, 10), [sx * 0.42, 1.1, 0.08], [0, Math.PI / 2, 0]), 'steelD'); }
-  if (style === 'barded') { // 写真の馬鎧：溝彫りの胸当て・尻当て、下縁は波形
-    const m = 'metal';
-    // ペイトラル（胸当て）：胸の丸みに沿った帯
-    body.add(X(sph(0.6, S(24), S(10), -0.2 * Math.PI, 1.4 * Math.PI, 0.3 * Math.PI, 0.42 * Math.PI), [0, 1.25, 0.42], [0, 0, 0], [0.92, 0.95, 0.85]), m);
-    // クラッパー（尻当て）：尻を覆うドーム
-    body.add(X(sph(0.6, S(24), S(12), 0.8 * Math.PI, 1.4 * Math.PI, 0, 0.62 * Math.PI), [0, 1.12, -0.5], [0, 0, 0], [0.9, 0.85, 1.05]), m);
-    const nF = detail ? 10 : 6;
-    for (let k = 0; k < nF; k++) { const a = -0.62 * Math.PI + k * (1.24 * Math.PI) / (nF - 1); // 胸当ての溝彫り
-      body.add(X(box(0.012, 0.24, 0.012), [Math.sin(a) * 0.553, 1.25, 0.42 + Math.cos(a) * 0.515], [0, a, 0]), 'metalD'); }
-    for (let k = 0; k < nF; k++) { const a = Math.PI * 0.35 + k * (1.3 * Math.PI) / (nF - 1); // 尻当ての溝彫り
-      body.add(X(box(0.012, 0.28, 0.012), [Math.sin(a) * 0.545, 1.16, -0.5 + Math.cos(a) * 0.64], [0.15 * Math.cos(a), a, 0]), 'metalD'); }
-    for (const sx of [-1, 1]) body.add(X(box(0.02, 0.34, 0.5), [sx * 0.43, 1.28, -0.02]), m); // フランチャード（脇の板）
-    body.add(X(tor(0.55, 0.01, 3, S(22), 1.3 * Math.PI), [0, 1.5, 0.42], [Math.PI / 2, 0, -0.15 * Math.PI], [0.92, 0.85, 1]), 'trim');
-  } else if (style === 'caparison') { // 布の馬衣
-    body.add(X(cyl(0.46, 0.56, 0.95, S(20), true), [0, 1.0, 0], [0, 0, 0], [1, 1, 2.05]), 'cloth');
-    body.add(X(sph(0.5, S(14), S(6), 0, Math.PI * 2, 0, Math.PI / 2), [0, 1.42, 0], [0, 0, 0], [0.98, 0.5, 2.1]), 'cloth');
-    body.add(X(tor(0.56, 0.012, 3, S(22)), [0, 0.53, 0], [Math.PI / 2, 0, 0], [1, 2.05, 1]), 'cloth2');
-  } else if (style === 'messenger') body.add(X(box(0.7, 0.04, 0.6), [0, 1.62, 0.0]), 'yellow');
-  // --- 首と頭（原点=首の付け根） ---
-  const nd = [0, Math.cos(0.62), Math.sin(0.62)];
-  neck.add(X(cyl(0.15, 0.26, 0.85, S(12)), [0, nd[1] * 0.4, nd[2] * 0.4], [0.62, 0, 0], [0.82, 1, 1]), coat);
-  neck.add(X(box(0.05, 0.8, 0.12), [0, nd[1] * 0.42 + 0.05, nd[2] * 0.42 - 0.12], [0.62, 0, 0]), 'hair'); // たてがみ
-  const hp = [0, 0.75, 0.5], hd = [0, -Math.cos(0.55), Math.sin(0.55) * 1.0];
-  neck.add(X(cyl(0.085, 0.15, 0.6, S(10)), [hp[0], hp[1] - 0.27, hp[2] + 0.2], [Math.PI - 0.95, 0, 0], [0.78, 1, 1.1]), coat);
-  neck.add(X(sph(0.15, S(12), S(8)), [0, 0.7, 0.48], [0, 0, 0], [0.75, 0.95, 1]), coat);
-  neck.add(X(sph(0.085, S(10), S(6)), [0, 0.43, 0.72], [0, 0, 0], [0.85, 0.8, 1]), coat); // 鼻先
-  for (const sx of [-1, 1]) neck.add(X(cone(0.035, 0.13, 6), [sx * 0.06, 0.86, 0.42], [-0.25, 0, sx * -0.2]), coat); // 耳
-  neck.add(X(box(0.012, 0.012, 0.5), [0, 0.5, 0.55], [0.9, 0, 0]), 'leatherD'); // 手綱
-  if (style === 'barded' || style === 'caparison') { // シャンフロン（顔当て）
-    neck.add(X(cyl(0.1, 0.17, 0.62, S(12), true, Math.PI * 0.5, Math.PI), [0, 0.5, 0.67], [Math.PI - 0.95, 0, 0], [0.86, 1, 1.15]), 'metal');
-    for (const sx of [-1, 1]) neck.add(X(sph(0.055, S(10), S(6), 0, Math.PI * 2, 0, Math.PI / 2), [sx * 0.1, 0.66, 0.55], [0, 0, sx * -1.3]), 'metal'); // 目の覆い
-    if (style === 'barded') {
-      neck.add(X(cone(0.03, 0.22, S(8)), [0, 0.8, 0.62], [0.95, 0, 0]), 'metal'); // 額のトゲ
-      neck.add(X(cyl(0.035, 0.035, 0.012, S(12)), [0, 0.72, 0.62], [0.95, 0, 0]), 'trim');
-      for (let k = -1; k <= 1; k++) neck.add(X(box(0.01, 0.4, 0.012), [k * 0.03, 0.52, 0.76], [Math.PI - 0.95, 0, 0]), 'metalD');
-      for (let i = 0; i < 9; i++) { const t = 0.05 + i * 0.085, r = 0.26 - t * 0.12 + 0.03; // クリネット（首の鱗状の板）
-        neck.add(X(cyl(r, r + 0.012, 0.11, S(12), true, Math.PI * 0.55, Math.PI * 0.9), [0, nd[1] * t, nd[2] * t], [0.62, 0, 0], [0.86, 1, 1]), 'metal');
-        if (detail) neck.add(X(tor(r + 0.01, 0.004, 3, S(10), Math.PI * 0.9), [0, nd[1] * t - 0.05, nd[2] * t], [Math.PI / 2 + 0.62, 0, Math.PI * 0.55], [0.86, 1, 1]), 'metalD'); }
-    } else neck.add(X(cyl(0.18, 0.28, 0.75, S(12), true), [0, nd[1] * 0.38, nd[2] * 0.38], [0.62, 0, 0], [0.86, 1, 1]), 'cloth');
-  }
-  // --- 脚：上（原点=付け根, 下へ 0.57 で膝）と下（原点=膝, 下へ 0.62 で蹄の底） ---
-  const legL = new GB(ctx);
-  leg.add(X(cyl(0.115, 0.07, 0.57, S(8)), [0, -0.28, 0]), coat);
-  leg.add(X(sph(0.072, S(8), S(6)), [0, -0.57, 0.0]), coat);
-  if (style === 'caparison') leg.add(X(cyl(0.125, 0.1, 0.3, S(8)), [0, -0.12, 0]), 'cloth');
-  legL.add(X(cyl(0.05, 0.045, 0.42, S(6)), [0, -0.22, 0]), coat);
-  legL.add(X(sph(0.056, S(8), S(6)), [0, -0.45, 0.0]), coat);
-  legL.add(X(cyl(0.05, 0.045, 0.1, S(6)), [0, -0.51, 0.025], [0.35, 0, 0]), coat);
-  legL.add(X(cyl(0.056, 0.074, 0.08, S(8)), [0, -0.58, 0.04]), 'hoof');
-  return { body: body.build(), neck: neck.build(), leg: leg.build(), legL: legL.build() };
-}
+export function buildHorse(team, style, detail, steelSet) { const ctx = makeCtx(team, steelSet ? ARMORS[steelSet] : null, detail); return buildHorseNew(ctx, style, style === 'barded' ? 'horseBlack' : style === 'messenger' ? 'horse' : (team ? 'horse' : 'horseBlack')); }
 
 // ============================================================
 // 遠くの兵の代わりに描く軽い人形（約200〜450三角形、立ち姿。脚は描画中に振る）
@@ -828,22 +630,22 @@ export function buildProxy(team, armorId, kind) {
   // 脚（騎乗中は前へ開く）
   for (const sx of [1, -1]) {
     if (kind.mounted) { gb.add(P(cyl(0.065, 0.055, 0.55, C(5)), [sx * 0.24, 0.78, 0.12], [1.2, 0, sx * 0.35]), 'metal'); gb.add(P(cyl(0.055, 0.05, 0.5, C(5)), [sx * 0.33, 0.45, 0.25], [0.15, 0, 0]), 'metal'); }
-    else { gb.add(X(cyl(0.07, 0.055, 0.88, C(5)), [sx * 0.1, 0.48, 0]), 'metal'); if (!lo) gb.add(X(box(0.1, 0.07, 0.22), [sx * 0.1, 0.04, 0.04]), 'metalD'); }
+    else { gb.add(X(cyl(0.07, 0.055, 0.88, C(5)), [sx * 0.12, 0.48, 0], [0, 0, sx * 0.045]), 'metal'); if (!lo) gb.add(X(box(0.1, 0.07, 0.22), [sx * 0.14, 0.04, 0.05], [0, sx * 0.25, 0]), 'metalD'); }
   }
   gb.add(P(cyl(0.2, 0.25, 0.4, C(7)), [0, 1.13, 0], [0, 0, 0], [1, 1, 0.8]), 'cloth'); // 腰の垂れ（陣羽織）
   gb.add(P(cyl(0.21, 0.19, 0.46, C(7)), [0, 1.38, 0], [0, 0, 0], [1, 1, 0.72]), kind.light ? 'cloth' : 'metal'); // 胴
   if (!lo) gb.add(P(box(0.3, 0.36, 0.02), [0, 1.33, 0.145]), 'cloth'); // 胸の陣羽織
-  if (!lo) for (const sx of [1, -1]) gb.add(P(sph(0.1, 5, 4), [sx * 0.23, 1.58, 0], [0, 0, 0], [1, 0.8, 1]), 'metal'); // 肩
-  if (!lo) gb.add(P(cyl(0.05, 0.05, 0.08, 5), [0, 1.66, 0]), 'metalD'); // 首
-  gb.add(P((lo ? sph(0.125, 4, 3) : sph(0.125, 7, 5)), [0, 1.78, 0.01], [0, 0, 0], [0.9, 1.05, 1]), kind.light ? 'felt' : 'metal'); // 兜
-  if (!kind.light && !lo) gb.add(P(box(0.16, 0.02, 0.03), [0, 1.78, 0.115]), 'slit');
+  if (!lo) for (const sx of [1, -1]) gb.add(P(sph(0.1, 5, 4), [sx * 0.215, 1.475, 0], [0, 0, sx * -0.35], [1.05, 0.8, 1]), 'metal'); // 肩
+  if (!lo) gb.add(P(cyl(0.06, 0.13, 0.14, 5), [0, 1.6, 0]), 'metalD'); // 首
+  gb.add(P((lo ? sph(0.125, 4, 3) : sph(0.125, 7, 5)), [0, 1.7, 0.01], [0, 0, 0], [0.9, 1.05, 1]), kind.light ? 'felt' : 'metal'); // 兜
+  if (!kind.light && !lo) gb.add(P(box(0.16, 0.02, 0.03), [0, 1.7, 0.115]), 'slit');
   // 腕：右(-x)は武器を前へ、左(+x)は盾か添え手
-  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [-0.27, 1.32, 0.12], [-0.55, 0, 0]), 'metal');
-  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [0.27, 1.32, 0.1], [-0.45, 0, 0]), 'metal');
-  const hand = [-0.27, 1.1, 0.27];
+  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [-0.27, 1.27, 0.09], [-0.5, 0, -0.12]), 'metal');
+  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [0.26, 1.25, 0.04], [-0.25, 0, 0.12]), 'metal');
+  const hand = [-0.31, 1.1, 0.21], tl = kind.mounted ? 0.32 : 0.03;
   const w = kind.wpn;
-  if (w === 'spear' || w === 'lance') { gb.add(P(cyl(0.022, 0.022, w === 'lance' ? 3.4 : 3.0, 4), [hand[0], hand[1] + 0.6, hand[2] + 0.4], [0.32, 0, 0]), 'wood'); gb.add(P(cone(0.04, 0.24, 4), [hand[0], hand[1] + 2.04, hand[2] + 0.88], [0.32, 0, 0]), 'steel'); }
-  else if (w === 'poleaxe') { gb.add(P(cyl(0.022, 0.022, 1.9, 4), [hand[0], hand[1] + 0.45, hand[2] + 0.12], [0.12, 0, 0]), 'wood'); gb.add(P(box(0.02, 0.22, 0.26), [hand[0], hand[1] + 1.3, hand[2] + 0.18]), 'steel'); }
+  if (w === 'spear' || w === 'lance') { gb.add(P(cyl(0.022, 0.022, w === 'lance' ? 3.4 : 3.0, 4), [hand[0], hand[1] + 0.6, hand[2] + 0.62 * tl], [tl, 0, 0]), 'wood'); gb.add(P(cone(0.04, 0.24, 4), [hand[0], hand[1] + 2.13 * Math.cos(tl), hand[2] + 2.13 * Math.sin(tl)], [tl, 0, 0]), 'steel'); }
+  else if (w === 'poleaxe') { gb.add(P(cyl(0.022, 0.022, 1.9, 4), [hand[0], hand[1] + 0.45, hand[2]], [0, 0, 0]), 'wood'); gb.add(P(box(0.02, 0.22, 0.26), [hand[0], hand[1] + 1.3, hand[2] + 0.03]), 'steel'); }
   else if (w === 'bow') { gb.add(P(box(0.025, 1.5, 0.03), [0.36, 1.2, 0.3], [0.15, 0, -0.12]), 'wood'); gb.add(P(box(0.18, 0.4, 0.14), [-0.16, 1.32, -0.2], [0.2, 0, 0]), 'leather'); }
   else { gb.add(P(box(0.035, 0.8, 0.02), [hand[0], hand[1] + 0.4, hand[2] + 0.05], [0.25, 0, 0]), 'steelL'); if (!lo) gb.add(P(box(0.18, 0.03, 0.04), [hand[0], hand[1], hand[2]]), 'steel'); }
   if (kind.shield === 'pavise') gb.add(P(box(0.62, 1.35, 0.06), [0.12, 0.85, 0.42]), 'teamC');
