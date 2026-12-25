@@ -640,14 +640,17 @@ export function buildProxy(team, armorId, kind) {
   gb.add(P((lo ? sph(0.125, 4, 3) : sph(0.125, 7, 5)), [0, 1.7, 0.01], [0, 0, 0], [0.9, 1.05, 1]), kind.light ? 'felt' : 'metal'); // 兜
   if (!kind.light && !lo) gb.add(P(box(0.16, 0.02, 0.03), [0, 1.7, 0.115]), 'slit');
   // 腕：右(-x)は武器を前へ、左(+x)は盾か添え手
-  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [-0.27, 1.27, 0.09], [-0.5, 0, -0.12]), 'metal');
-  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [0.26, 1.25, 0.04], [-0.25, 0, 0.12]), 'metal');
+  const up = [], bowL = kind.wpn === 'bow', UP = f => up.push([gb.list.length - 1, f]); // up：鬨の声で突き上げる部分（武器と、それを持つ腕の先）
+  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [-0.27, 1.27, 0.09], [-0.5, 0, -0.12]), 'metal'); if (!bowL) UP(y => y < 1.27 + rideY ? 1 : 0);
+  gb.add(P(cyl(0.05, 0.045, 0.55, C(5)), [0.26, 1.25, 0.04], [-0.25, 0, 0.12]), 'metal'); if (bowL) UP(y => y < 1.25 + rideY ? 1 : 0);
+  const n0 = gb.list.length;
   const hand = [-0.31, 1.1, 0.21], tl = kind.mounted ? 0.32 : 0.03;
   const w = kind.wpn;
   if (w === 'spear' || w === 'lance') { gb.add(P(cyl(0.022, 0.022, w === 'lance' ? 3.4 : 3.0, 4), [hand[0], hand[1] + 0.6, hand[2] + 0.62 * tl], [tl, 0, 0]), 'wood'); gb.add(P(cone(0.04, 0.24, 4), [hand[0], hand[1] + 2.13 * Math.cos(tl), hand[2] + 2.13 * Math.sin(tl)], [tl, 0, 0]), 'steel'); }
   else if (w === 'poleaxe') { gb.add(P(cyl(0.022, 0.022, 1.9, 4), [hand[0], hand[1] + 0.45, hand[2]], [0, 0, 0]), 'wood'); gb.add(P(box(0.02, 0.22, 0.26), [hand[0], hand[1] + 1.3, hand[2] + 0.03]), 'steel'); }
   else if (w === 'bow') { gb.add(P(box(0.025, 1.5, 0.03), [0.36, 1.2, 0.3], [0.15, 0, -0.12]), 'wood'); gb.add(P(box(0.18, 0.4, 0.14), [-0.16, 1.32, -0.2], [0.2, 0, 0]), 'leather'); }
   else { gb.add(P(box(0.035, 0.8, 0.02), [hand[0], hand[1] + 0.4, hand[2] + 0.05], [0.25, 0, 0]), 'steelL'); if (!lo) gb.add(P(box(0.18, 0.03, 0.04), [hand[0], hand[1], hand[2]]), 'steel'); }
+  for (let i = n0; i < gb.list.length - (bowL ? 1 : 0); i++) up.push([i, () => 1]); // 弓は最後が矢筒なので除く
   if (kind.shield === 'pavise') gb.add(P(box(0.62, 1.35, 0.06), [0.12, 0.85, 0.42]), 'teamC');
   else if (kind.shield) { gb.add(P(box(0.5, 0.62, 0.05), [0.33, 1.2, 0.26], [0, 0.35, 0]), 'teamC'); if (!lo) gb.add(P(box(0.08, 0.5, 0.055), [0.33, 1.2, 0.262], [0, 0.35, 0]), 'cloth2'); }
   if (kind.mounted) { // 馬：胴・首・頭・脚4本・鞍覆い（脚は描画中に前後で振る。腰の高さは 1.0 より下）
@@ -657,5 +660,7 @@ export function buildProxy(team, armorId, kind) {
     gb.add(X(box(0.18, 0.22, 0.55), [0, 2.0, 1.15], [0.5, 0, 0]), 'horse');
     for (const [lx, lz] of [[0.2, 0.62], [-0.2, 0.62], [0.2, -0.62], [-0.2, -0.62]]) { gb.add(X(cyl(0.07, 0.05, 1.0, C(5)), [lx, 0.52, lz]), 'horse'); if (!lo) gb.add(X(box(0.1, 0.07, 0.12), [lx, 0.04, lz]), 'hoof'); }
   }
-  const g = gb.build(); g.userData.horse = !!kind.mounted; return g;
+  const g = gb.build(), pos = g.attributes.position, au = new Float32Array(pos.count), at = []; let o = 0; for (const q of gb.list) { at.push(o); o += q.attributes.position.count; }
+  for (const [i, f] of up) for (let k = at[i], e = k + gb.list[i].attributes.position.count; k < e; k++) au[k] = f(pos.getY(k));
+  g.setAttribute('aUp', new THREE.BufferAttribute(au, 1)); g.userData.horse = !!kind.mounted; return g;
 }

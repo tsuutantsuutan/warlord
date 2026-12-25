@@ -59,13 +59,13 @@ export const SFX = {
   pickBuf(k) { const L = this.buf[k]; if (!L || !L.length) return null; let i = Math.random() * L.length | 0; if (L.length > 1 && i === this.lastI[k]) i = (i + 1) % L.length; this.lastI[k] = i; return L[i]; },
   // 場所のある音。g=大きさ、o={rate, max=聞こえる限界m, ref=この距離まで弱まらない, roll, wet, delay, lp}
   play(k, x, y, z, g = 1, o = {}) {
-    const c = this.ctx; if (!c) return null; const d = this.dist(x, y, z); if (d > (o.max || 110)) return null; if (this.voices >= MAX_VOICES * (d > 25 ? 0.75 : 1)) return null; const b = this.pickBuf(k); if (!b) return null;
+    const c = this.ctx; if (!c) return null; const d = this.dist(x, y, z); if (d > (o.max || 110)) return null; if (!o.free && this.voices >= MAX_VOICES * (d > 25 ? 0.75 : 1)) return null; const b = this.pickBuf(k); if (!b) return null;
     const s = c.createBufferSource(), air = c.createBiquadFilter(), pn = c.createPanner(), a = c.createGain(), sg = c.createGain(), near = d < 13 && this.hrtf < MAX_HRTF && !this.lite && !o.flat; s.buffer = b; s.playbackRate.value = (o.rate || 1) * R(0.94, 1.06);
     air.type = 'lowpass'; air.Q.value = 0.3; air.frequency.value = Math.min(o.lp || 20000, clamp(19000 / (1 + d / 20), 700, 19000)); a.gain.value = g * R(0.85, 1.1);
     pn.panningModel = near ? 'HRTF' : 'equalpower'; pn.distanceModel = 'inverse'; pn.refDistance = o.ref || 3.5; pn.maxDistance = 600; pn.rolloffFactor = o.roll || 1;
     if (pn.positionX) { pn.positionX.value = x; pn.positionY.value = y; pn.positionZ.value = z; } else pn.setPosition(x, y, z);
     sg.gain.value = clamp(0.35 + d / 55, 0.35, 1.7) * (o.wet ?? 1); s.connect(air).connect(a).connect(pn); pn.connect(this.bus); pn.connect(sg).connect(this.send); // 遠いほど残響の割合が増える
-    const t = c.currentTime + Math.min(d / 343, 1.2) + (o.delay || 0) + 0.004; s.start(t); this.voices++; if (near) this.hrtf++; s.onended = () => { this.voices--; if (near) this.hrtf--; pn.disconnect(); sg.disconnect(); }; return s;
+    const t = c.currentTime + Math.min(d / 343, 1.2) + (o.delay || 0) + 0.004; const n = o.free ? 0 : 1; s.start(t); this.voices += n; if (near) this.hrtf++; s.onended = () => { this.voices -= n; if (near) this.hrtf--; pn.disconnect(); sg.disconnect(); }; return s;
   },
   // 自分のところで鳴る音・全体に広がる音
   here(k, g = 1, o = {}) {
@@ -105,24 +105,26 @@ export const SFX = {
   step(heavy, x, z) { if (!this.ctx) return; const k = this.surf ? this.surf(x, z) : 'G'; this.foot = -(this.foot || 1); this.here('step' + k, (heavy ? 0.4 : 0.26) * (k === 'W' ? 1.2 : 1), { pan: this.foot * 0.12, wet: 0.08, vary: 0.08 }); },
   horn() { if (this.ctx && this.can('horn', 900)) this.here('hornS', 0.42, { vary: 0.01, wet: 0.5 }); }, // 伝令・合図の短い角笛
   drum() { if (this.ctx) this.here('drum', 0.3, { lp: 900, wet: 0.5 }); },
-  // ---- 開戦：角笛 → 敵の返し → 陣太鼓が速まる → 盾を打ち鳴らす → 全軍の鬨の声 ----
-  // own/foe: 部隊の場所 [{x,z,n}]、foeBase: 敵の本陣 {x,z}
-  open(own, foes, foeBase) {
-    if (!this.ctx || !this.can('open', 6000)) return; const T0 = 0.1, vb = { vary: 0.004 };
-    this.here('hornA', 0.5, { ...vb, delay: T0, wet: 0.35 });
-    // 陣太鼓：ゆっくり重く → だんだん詰まる → 連打
-    let t = 0.55, gap = 1.05; for (let i = 0; t < 6.5; i++) { this.here('drum', 0.75 + 0.05 * Math.min(i, 7), { delay: T0 + t + R(-0.012, 0.012), pan: i % 2 ? 0.25 : -0.25, wet: 0.45, vary: 0.03 }); if (i > 2) this.here('drumS', 0.5, { delay: T0 + t + gap / 2 + R(-0.01, 0.01), pan: i % 2 ? -0.35 : 0.35, wet: 0.35 }); t += gap; gap = Math.max(0.27, gap * 0.87); }
-    for (const b of foeBase || []) this.play('hornF', b.x, 6, b.z, 1.0, { max: 900, ref: 95, roll: 0.7, delay: 3.0 + R(0, 0.5), rate: R(0.97, 1.02), flat: 1, wet: 0.6 });
-    // 盾と石突きを一斉に打ち鳴らす
-    for (let i = 0; i < 7; i++) { const tt = 3.4 + i * 0.47 - i * i * 0.008; this.here('beat', 0.36 + i * 0.07, { delay: T0 + tt, wet: 0.35, vary: 0.04 }); }
-    // 馬がいななき、号令の叫び
-    const near = own.filter(s => this.dist(s.x, 1.7, s.z) < 90), P = () => near[Math.random() * near.length | 0]; const cav = near.filter(s => s.cav);
-    for (const s of cav.slice(0, 2)) this.play('neigh', s.x, 2, s.z, 0.8, { max: 140, ref: 9, delay: R(1.6, 5) });
-    if (near.length) for (let i = 0; i < 6; i++) { const s = P(); this.play('yell', s.x + R(-6, 6), 1.7, s.z + R(-6, 6), 0.7, { ref: 6, max: 140, delay: 5.2 + R(0, 1.0) }); }
-    // 全軍の鬨の声。部隊ごとの声を、それぞれの場所からも重ねる
-    /* ひと呼吸の静けさのあと、一気に */ this.here('roarA', 1.15, { delay: T0 + 7.0, wet: 0.35, vary: 0.02 }); for (const s of own.slice().sort((a, b) => this.dist(a.x, 0, a.z) - this.dist(b.x, 0, b.z)).slice(0, 6)) this.play('roarB', s.x, 1.7, s.z, 0.75, { max: 320, ref: 14, roll: 0.9, delay: 7.0 + R(0, 0.3), flat: 1 });
-    this.here('drum', 0.95, { delay: T0 + 7.0, wet: 0.6 }); this.here('beat', 0.8, { delay: T0 + 7.02, wet: 0.4 });
-    for (const b of foes.slice(0, 1)) this.play('roarF', b.x, 2, b.z, 1.1, { max: 900, ref: 95, roll: 0.75, delay: 8.6, flat: 1, wet: 0.5 }); // 敵の声が遅れて返ってくる
+  // ---- 開戦：角笛の低い音でためて、高い音に上がった瞬間に全軍で「うぉおおおお！」 → 太鼓と盾の連打 → 敵の角笛と声が返ってくる ----
+  // own/foe: 部隊の場所 [{x,z,n}]、foeBase: 敵の本陣 {x,z}、men: 近くの味方の兵 [{x,y,z}]。戻り値＝叫び始める秒（兵の動きを合わせる）
+  open(own, foes, foeBase, men = []) {
+    const T0 = 0.1, W = T0 + 1.75; if (!this.ctx || !this.can('open', 6000)) return W; const vb = { vary: 0.004 };
+    this.here('hornA', 0.42, { ...vb, delay: T0, wet: 0.35 });
+    for (const [t, g] of [[0, 0.7], [0.7, 0.75], [1.15, 0.8], [1.45, 0.85]]) this.here('drum', g, { delay: T0 + t, pan: R(-0.3, 0.3), wet: 0.4, vary: 0.03 });
+    // 全員の叫び：全体の厚み ＋ 部隊ごとの場所から ＋ すぐそばの兵の一人ずつの声 ＋ 自分
+    this.here('drum', 0.95, { delay: W, wet: 0.6 }); this.here('beat', 0.8, { delay: W + 0.02, wet: 0.4 });
+    this.here('wohA', 1.3, { delay: W, wet: 0.28, vary: 0.015 }); this.here('wohN', 0.3, { delay: W + 0.06, wet: 0.2, lp: 3800 });
+    const near = own.slice().sort((a, b) => this.dist(a.x, 1.7, a.z) - this.dist(b.x, 1.7, b.z)).slice(0, 7);
+    for (const s of near) { this.play('wohB', s.x, 1.7, s.z, 0.85, { free: 1, max: 320, ref: 14, roll: 0.85, delay: W + R(0, 0.18), flat: 1 }); this.play('wohB', s.x, 1.7, s.z, 0.6, { free: 1, max: 320, ref: 14, roll: 0.85, delay: W + R(3.0, 3.8), flat: 1 }); }
+    for (const m of men.slice(0, 10)) { this.play('wohN', m.x, (m.y || 0) + 1.7, m.z, 0.8, { free: 1, ref: 5, max: 90, delay: W + R(0, 0.3) }); }
+    for (const m of men.slice(0, 6)) this.play('yell', m.x, (m.y || 0) + 1.7, m.z, 0.5, { free: 1, ref: 5, max: 90, delay: W + R(3.4, 5.6) });
+    // 叫びの下で、太鼓と盾を打ち鳴らす
+    for (let i = 1; i < 12; i++) { const t = W + i * 0.5; this.here(i % 2 ? 'drumS' : 'drum', 0.62, { delay: t + R(-0.01, 0.01), pan: i % 2 ? -0.3 : 0.3, wet: 0.4, vary: 0.03 }); if (i % 2 === 0) this.here('beat', 0.5, { delay: t + 0.01, wet: 0.35, vary: 0.04 }); }
+    for (const s of near.filter(s => s.cav).slice(0, 2)) this.play('neigh', s.x, 2, s.z, 0.8, { free: 1, max: 140, ref: 9, delay: W + R(1.5, 5) });
+    // 敵の角笛と鬨の声が、遠くから返ってくる
+    for (const b of foeBase || []) this.play('hornF', b.x, 6, b.z, 1.0, { free: 1, max: 900, ref: 95, roll: 0.7, delay: W + 4.4 + R(0, 0.4), rate: R(0.97, 1.02), flat: 1, wet: 0.6 });
+    for (const b of foes.slice(0, 1)) this.play('roarF', b.x, 2, b.z, 1.2, { free: 1, max: 900, ref: 95, roll: 0.75, delay: W + 6.0, flat: 1, wet: 0.5 });
+    return W;
   },
   finale(win) { if (!this.ctx) return; if (win) { this.here('hornA', 0.5, { vary: 0.004, wet: 0.4 }); this.here('roarA', 0.85, { delay: 0.7, wet: 0.35 }); this.here('beat', 0.5, { delay: 1.2 }); this.here('beat', 0.5, { delay: 1.75 }); } else { this.here('hornF', 0.6, { vary: 0.01, wet: 0.6 }); this.here('roarF', 0.5, { delay: 1.2, wet: 0.5 }); } },
   // ---- 毎フレーム：聞き手の位置と環境音 ----

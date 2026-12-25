@@ -11,7 +11,7 @@ import { ARMORS, ARMOR_IDS, WEAPONS, WEAPON_IDS, buildBody, buildProxy, buildLig
 import { SFX } from './sfx.js';
 import { createCouncil } from './council.js';
 import { buildLand } from './land.js';
-import { Rig, computePose, poseHorse, newOut, newPose, WEAPON_SWING, SWINGS, advanceWalk, advanceHorse, SIDED, SINGLE } from './rig.js';
+import { CHEER, cheerAmt, cheerPump, Rig, computePose, poseHorse, newOut, newPose, WEAPON_SWING, SWINGS, advanceWalk, advanceHorse, SIDED, SINGLE } from './rig.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -1019,14 +1019,14 @@ class Crowd {
   proxy(e, dead, mounted, lo) {
     const key = `${e.wpn}|${e.shieldKind || ''}|${mounted ? 1 : 0}|${e.light ? 1 : 0}|${lo ? 1 : 0}`; let im = this.prox.get(key);
     if (!im) { const geo = buildProxy(this.team, this.armorId, { wpn: e.wpn, shield: e.shieldKind, mounted, light: e.light, lo });
-      geo.setAttribute('aAnim', new THREE.InstancedBufferAttribute(new Float32Array(this.pcap * 2), 2).setUsage(THREE.DynamicDrawUsage));
+      geo.setAttribute('aAnim', new THREE.InstancedBufferAttribute(new Float32Array(this.pcap * 3), 3).setUsage(THREE.DynamicDrawUsage));
       im = new THREE.InstancedMesh(geo, PMAT, this.pcap); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = !lo; im.receiveShadow = true; im.count = 0; scene.add(im); this.all.push(im); this.prox.set(key, im); } // とても遠い人形は影を落とさない（足もとの丸影だけ）
     const i = im.count; if (i >= this.pcap) return; im.count++;
     const m = im.instanceMatrix.array, o = i * 16, sc = e.scale || 1, y = e.y ?? H(e.x, e.z);
     if (!dead) { const c = Math.cos(e.face) * sc, sn = Math.sin(e.face) * sc;
       m[o] = c; m[o + 1] = 0; m[o + 2] = -sn; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = sc; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = sn; m[o + 9] = 0; m[o + 10] = c; m[o + 11] = 0; m[o + 12] = e.x; m[o + 13] = y; m[o + 14] = e.z; m[o + 15] = 1; }
     else { MW.makeRotationZ(e.id & 1 ? 1.5 : -1.5).premultiply(_rotY.makeRotationY(e.face)); MW.elements[12] = e.x; MW.elements[13] = y + (mounted ? 0.4 : 0.2); MW.elements[14] = e.z; MW.toArray(m, o); }
-    const a = im.geometry.attributes.aAnim.array; a[i * 2] = e.phase || 0; a[i * 2 + 1] = dead ? 0 : mounted ? -clamp((e.spd || 0) / 9, 0, 1) * 0.5 : clamp((e.spd || 0) / 3.5, 0, 1) * 0.5;
+    const a = im.geometry.attributes.aAnim.array; a[i * 3 + 2] = dead ? 0 : CHEER.on ? cheerAmt(e, windU.value) * (0.9 + 0.1 * cheerPump(e, windU.value)) : 0; a[i * 3] = e.phase || 0; a[i * 3 + 1] = dead ? 0 : mounted ? -clamp((e.spd || 0) / 9, 0, 1) * 0.5 : clamp((e.spd || 0) / 3.5, 0, 1) * 0.5;
   }
   // 姿勢を書き、兵ごとに控え（e._mc）を残す。間引いたフレームは put(e) で控えをそのまま書く
   write(e, O, horse, far) {
@@ -1041,7 +1041,7 @@ class Crowd {
   }
   put(e) { const c = e._mc, L = e._ml; if (!L) return; for (let n = 0; n < L.length; n++) { const im = L[n], a = im.instanceMatrix; if (im.count >= a.count) continue; a.array.set(c.subarray(n * 16, n * 16 + 16), im.count * 16); im.count++; } }
   flush() { for (const im of this.all) { if (!im.count && im._was === 0) continue; im._was = im.count; const a = im.instanceMatrix; if (a.clearUpdateRanges) { a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(16, im.count * 16)); } a.needsUpdate = true;
-    const an = im.geometry.attributes.aAnim; if (an) { if (an.clearUpdateRanges) { an.clearUpdateRanges(); an.addUpdateRange(0, Math.max(2, im.count * 2)); } an.needsUpdate = true; } } }
+    const an = im.geometry.attributes.aAnim; if (an) { if (an.clearUpdateRanges) { an.clearUpdateRanges(); an.addUpdateRange(0, Math.max(3, im.count * 3)); } an.needsUpdate = true; } } }
 }
 
 // 粒子（土煙・火花）
@@ -1134,14 +1134,15 @@ function initRender() {
   }
   MAT = armorMaterial();
   PMAT = armorMaterial(); { const ob = PMAT.onBeforeCompile; PMAT.onBeforeCompile = sh => { ob(sh); // 遠くの人形：脚を位相に合わせて前後に振る（騎乗は馬の脚）
-      sh.vertexShader = sh.vertexShader.replace('attribute vec3 aMR;', 'attribute vec3 aMR;\nattribute vec2 aAnim;').replace('vMR = aMR; vObj = position;', `vMR = aMR; vObj = position;
+      sh.vertexShader = sh.vertexShader.replace('attribute vec3 aMR;', 'attribute vec3 aMR;\nattribute vec3 aAnim; attribute float aUp;').replace('vMR = aMR; vObj = position;', `vMR = aMR; vObj = position;
       { float amp = aAnim.y; vec3 p = position;
+        transformed.y += 0.85 * aUp * aAnim.z; // 鬨の声：腕と武器を突き上げる
         if (amp > 0.0 && p.y < 0.92 && abs(p.x) < 0.17 && abs(p.z) < 0.2) { float a = sin(aAnim.x) * amp * sign(p.x); float dy = p.y - 0.92;
           transformed.y = 0.92 + dy * cos(a) - p.z * sin(a); transformed.z = dy * sin(a) + p.z * cos(a); }
         else if (amp < 0.0 && p.y < 1.0 && abs(p.x) > 0.1 && abs(p.x) < 0.3 && abs(abs(p.z) - 0.62) < 0.15) { float a = sin(aAnim.x + (p.z > 0.0 ? 0.0 : 1.6)) * amp * sign(p.x); float dy = p.y - 1.0; float z0 = p.z > 0.0 ? 0.62 : -0.62;
           transformed.y = 1.0 + dy * cos(a) - (p.z - z0) * sin(a); transformed.z = z0 + dy * sin(a) + (p.z - z0) * cos(a); }
         transformed.y += abs(sin(aAnim.x)) * abs(amp) * 0.06; }`); };
-    PMAT.customProgramCacheKey = () => 'armorProxy1'; }
+    PMAT.customProgramCacheKey = () => 'armorProxy2'; }
   // 空と太陽
   skyObj = new Sky(); skyObj.scale.setScalar(1500); const su = skyObj.material.uniforms;
   su.turbidity.value = MAP === 'mesa' ? 7 : MAP === 'snow' ? 9 : 3.5; su.rayleigh.value = MAP === 'snow' ? 1.2 : 2.2; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.85;
@@ -1733,7 +1734,9 @@ function beginBattleLocal() {
   phase = 'battle'; openMap(false); hudT = 0; startN = [];
   for (const s of squads) { s.tx = s.ax; s.tz = s.az; s.tface = null; }
   { const L = t => squads.filter(s => t(s.team) && s.alive.length).map(s => ({ x: s.cx, z: s.cz, n: s.alive.length, cav: !!s.T.mounted })), base = [...Array(NT).keys()].filter(t => !ally(t, ME)).map(t => { const F = teamFrame(t); return { x: F.bx, z: F.bz }; });
-    SFX.open(L(t => ally(t, ME)), base, base); }
+    // 開戦：角笛が高く上がった瞬間に、自軍の全員が武器を突き上げて「うぉおおおお！」。敵の声と動きは少し遅れて返ってくる
+    const c = camera.position, men = ents.filter(e => e.alive && e !== player && ally(e.team, ME)).map(e => [Math.hypot(e.x - c.x, e.z - c.z), e]).filter(q => q[0] < 45).sort((a, b) => a[0] - b[0]).slice(0, 24).filter((q, i) => i % 2 === 0 || i < 4).map(q => q[1]);
+    const w = SFX.open(L(t => ally(t, ME)), base, base, men); CHEER.on = true; for (let t = 0; t < NT; t++) CHEER.at[t] = windU.value + w + (ally(t, ME) ? 0 : 6); }
   log('開戦！ 伝令で部隊を動かせ', '#e8c77a');
 }
 

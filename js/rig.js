@@ -118,11 +118,22 @@ const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * 
 function sampleKeys(keys, base, k, o) { const n = keys.length, T0 = i => i < 0 ? 0 : i >= n ? 1 : keys[i][0], Q = i => i < 0 || i >= n ? base : keys[i][1]; let i = 0; while (i < n && k > keys[i][0]) i++; const a = T0(i - 1), b = T0(i), t = clamp((k - a) / Math.max(1e-4, b - a), 0, 1);
   if (i === 0 || i === n) return mixKey(o, Q(i - 1), Q(i), sstep(t)); const A = Q(i - 2), B = Q(i - 1), C = Q(i), D = Q(i + 1); mixKey(o, B, C, t); for (let c = 0; c < 3; c++) { o.p[c] = cr(A.p[c], B.p[c], C.p[c], D.p[c], t); o.d[c] = cr(A.d[c], B.d[c], C.d[c], D.d[c], t); o.L[c] = cr(A.L[c], B.L[c], C.L[c], D.L[c], t); } return o; }
 const _base = newKey(), _cur = newKey();
+// ===== 鬨の声：武器を天に突き上げて叫ぶ。CHEER.at[軍] = 始まる時刻（windU の時間） =====
+export const CHEER = { at: [], dur: 5.4 };
+const UP1 = { lw: 0, L: [0.3, 0.1, 0.24] }, CHEER_K = {
+  one: K([-0.25, 0.87, 0.12], [0.03, 0.97, 0.22], [-0.12, 0, 0, 0, -0.04], UP1), pole: K([-0.26, 0.82, 0.16], [0.02, 1, 0.05], [-0.12, 0, 0, 0, -0.04], UP1),
+  bow: K([0.25, 0.86, 0.14], [-0.12, 0.98, 0.12], [0.1, 0, 0, 0, 0.03], { lw: 0, L: [-0.24, 0.12, 0.3], dl: [0, 1, 0.1] }), dual: K([-0.25, 0.86, 0.12], [0.03, 0.97, 0.22], null, { lw: 0, L: [0.25, 0.86, 0.12], dl: [-0.03, 0.97, 0.22] }) };
+const _chk = newKey();
+export function cheerAmt(e, t) { // 上げ具合 0〜1（人ごとに少しずつずらす）
+  const a = CHEER.at[e.team]; if (a === undefined || e.alive === false) return 0; const h = frac((e.id || 0) * 0.618), u = t - a - h * 0.3, end = CHEER.dur - 0.6 + h * 1.4; if (u <= 0 || u > end + 0.7) return 0;
+  return sstep(clamp(u / 0.3, 0, 1)) * (1 - sstep(clamp((u - end) / 0.7, 0, 1)));
+}
+export const cheerPump = (e, t) => Math.sin((t - (CHEER.at[e.team] || 0)) * 8.4 + frac((e.id || 0) * 0.618) * 1.6); // 声に合わせて上下に突き上げる
 export function poseParams(e, P, t = 0) {
   Object.assign(P, P0);
   const st = STANCE[e.wpn] || STANCE.none, seed = (e.id || 0) * 1.37, dead = e.alive === false;
   // 構えの切り替えはなめらかに
-  const dt = e._pt === undefined || t === 0 ? 9 : clamp(t - e._pt, 0, 0.25); e._pt = t; const f = 1 - Math.exp(-dt * 11), rT = (e.ready || e.blocking || (e.anim > 0)) && !dead ? 1 : 0, bT = e.blocking && !dead ? 1 : 0;
+  const dt = e._pt === undefined || t === 0 ? 9 : clamp(t - e._pt, 0, 0.25); e._pt = t; const f = 1 - Math.exp(-dt * 11), ch = e.ready || e.anim > 0 ? 0 : cheerAmt(e, t), rT = !(ch > 0.02) && (e.ready || e.blocking || (e.anim > 0)) && !dead ? 1 : 0, bT = e.blocking && !dead && !(ch > 0.02) ? 1 : 0;
   e._rd = L(e._rd ?? rT, rT, f); e._bl = L(e._bl ?? bT, bT, f); const ready = P.ready = e._rd > 0.995 ? 1 : e._rd < 0.005 ? 0 : e._rd, block = P.block = e._bl < 0.005 ? 0 : e._bl;
   P.look = e.look || 0; let amt = 0;
   // ---- 足まわり ----
@@ -143,6 +154,8 @@ export function poseParams(e, P, t = 0) {
   // ---- 手の位置と刃の向き ----
   const q = P.key = mixKey(_base, st.idle, st.ready, ready); if (block > 0 && st.block) mixKey(q, q, st.block, block);
   if (e.mounted && !dead) { q.p[1] += 0.07 * q.lw; q.b[0] *= 0.5; if (q.lw < 0.5 && e.wpn !== 'dual' && !st.bow) { const m = 1 - ready * 0.0; for (let i = 0; i < 3; i++) q.L[i] = L(q.L[i], REINS[i], m); } }
+  if (ch > 0 && !dead) { const c = ch * (1 - ready * 0.6), pm = cheerPump(e, t), k = mixKey(_chk, CHEER_K.one, e.wpn === 'dual' ? CHEER_K.dual : st.bow ? CHEER_K.bow : st.lead === 'R' ? CHEER_K.pole : CHEER_K.one, 1); k.p[1] += 0.1 * pm; k.d[0] += (frac((e.id || 0) * 0.37) - 0.5) * 0.3; if (e.wpn === 'dual') { k.L[1] += 0.1 * pm; k.dl[0] = -k.d[0]; } if (e.mounted && e.wpn !== 'dual' && !st.bow) for (let i = 0; i < 3; i++) k.L[i] = REINS[i];
+    mixKey(q, q, k, c); P.head -= 0.2 * c; P.lean -= 0.05 * c; P.drop += 0.022 * c * pm; }
   if (e.anim > 0 && !dead) { const sw = SWINGS[e.swing] || SWINGS.diag, k = clamp(1 - e.anim / (e.animDur || sw.dur), 0, 1), ks = e.swing === 'dualL' && st.keysL ? st.keysL : st.keys; P.key = sampleKeys(ks, q, k, _cur); if (e.mounted) { P.key.b[2] = 0; if (!st.bow) P.key.b[0] *= 0.7; } if (e.wpn !== 'dual' && !st.bow && e.mounted && P.key.lw < 0.5) for (let i = 0; i < 3; i++) P.key.L[i] = REINS[i]; }
   if (!dead) { const b = P.key.b; P.twist = P.twist * (1 - 0.5 * ready) + b[0]; P.lean += b[1]; P.lunge += b[2]; P.drop += b[3]; P.side += b[4]; P.head -= b[1] * 0.7; }
   if (dead) P.key = q;
